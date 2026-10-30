@@ -134,6 +134,63 @@ const tools = (name: string, args: Record<string, unknown> = {}) => ({
   toolCalls: [{ id: `call-${name}`, name, arguments: args }],
 });
 
+it("completes a routed diet check without displaying an echoed internal step or repeating earlier writes", async () => {
+  const step = {
+    id: "step-1",
+    intent: "analyze_diet",
+    request: "analyze current pantry against saved diet",
+  };
+  const state = await scenario([ready([step.id, step.intent, step.request])], () => ({
+    textDeltas: [JSON.stringify(step).slice(0, 28), JSON.stringify(step).slice(28)],
+  }));
+  state.items.push({
+    id: "broccoli-stock",
+    name: "broccoli",
+    quantity: 2,
+    unit: "piece",
+    expiryDate: null,
+    householdId: null,
+    addedByUserId: null,
+  });
+  try {
+    const events: AgentEvent[] = [];
+    for await (const event of state.agent.stream({
+      messages: [
+        { id: "add", role: "user", content: "add 2 broccoli" },
+        { id: "added", role: "assistant", content: "Added broccoli. Pantry total: 2 piece." },
+        { id: "diet", role: "user", content: "any dietary insight for me" },
+      ],
+    }))
+      events.push(event);
+    const text = events
+      .flatMap((event) => (event.type === "text-delta" ? [event.text] : []))
+      .join("");
+    expect(text).not.toContain('"intent"');
+    expect(text).not.toContain(step.request);
+    expect(events.filter((event) => event.type === "error" || event.type === "tool-error")).toEqual(
+      []
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "tool-result",
+        toolName: "analyze_diet",
+        output: expect.objectContaining({
+          pantryCount: 1,
+          profile: expect.objectContaining({ source: "none" }),
+        }),
+      })
+    );
+    expect(text.trim()).not.toBe("");
+    expect(state.data.listPantry).toHaveBeenCalledTimes(1);
+    expect(state.managePantry).not.toHaveBeenCalled();
+    expect(state.data.addIngredient).not.toHaveBeenCalled();
+    expect(state.data.removeIngredient).not.toHaveBeenCalled();
+    expect(events).toContainEqual({ type: "request-context", context: null });
+  } finally {
+    await state.model.close();
+  }
+});
+
 it("reads a pantry without authorizing a validly shaped removal attempt", async () => {
   const state = await scenario([ready(["read", "describe_pantry", "Describe my pantry"])], () =>
     tools("manage_ingredients", { action: "remove", name: "eggs" })
@@ -145,6 +202,74 @@ it("reads a pantry without authorizing a validly shaped removal attempt", async 
     );
     expect(state.managePantry).not.toHaveBeenCalled();
     expect(state.data.removeIngredient).not.toHaveBeenCalled();
+  } finally {
+    await state.model.close();
+  }
+});
+
+it("does not display an unconfirmed internal meal-plan step as chat prose", async () => {
+  const step = { id: "meals", intent: "suggest_meal_plan", request: "Suggest one dinner" };
+  const state = await scenario([ready([step.id, step.intent, step.request])], () => ({
+    textDeltas: [JSON.stringify(step)],
+  }));
+  try {
+    const events = await collect(state.agent, "Suggest one dinner");
+    expect(events.some((event) => event.type === "text-delta")).toBe(false);
+    expect(events).toContainEqual(expect.objectContaining({ type: "error" }));
+    expect(state.data.listRecipes).not.toHaveBeenCalled();
+    expect(state.managePantry).not.toHaveBeenCalled();
+  } finally {
+    await state.model.close();
+  }
+});
+
+it("stops dependent steps when reading the saved diet fails, without claiming a clean check", async () => {
+  const state = await scenario(
+    [
+      ready(
+        ["diet", "analyze_diet", "Check my diet"],
+        ["recipes", "suggest_recipes", "Suggest recipes"]
+      ),
+    ],
+    () => ({ textDeltas: ["This must not be shown"] })
+  );
+  jest.spyOn(state.data, "getDietProfile").mockRejectedValue(new Error("Private backend detail"));
+  try {
+    const events = await collect(state.agent, "Check my diet then suggest recipes");
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool-error", toolName: "analyze_diet" })
+    );
+    expect(events.some((event) => event.type === "text-delta")).toBe(false);
+    expect(events.some((event) => event.type === "tool-result")).toBe(false);
+    expect(JSON.stringify(events)).not.toContain("Private backend detail");
+    expect(state.data.listRecipes).not.toHaveBeenCalled();
+    expect(state.managePantry).not.toHaveBeenCalled();
+    expect(pending(events).remainingSteps.map((step) => step.id)).toEqual(["diet", "recipes"]);
+  } finally {
+    await state.model.close();
+  }
+});
+
+it("does not read or publish a diet result after cancellation", async () => {
+  const state = await scenario([ready(["diet", "analyze_diet", "Check my diet"])], () => ({
+    textDeltas: ["Unused"],
+  }));
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  try {
+    for await (const event of state.agent.stream({
+      messages: [{ id: "diet", role: "user", content: "Check my diet" }],
+      signal: controller.signal,
+    })) {
+      events.push(event);
+      if (event.type === "tool-call") controller.abort();
+    }
+    expect(state.data.listPantry).not.toHaveBeenCalled();
+    expect(
+      events.some((event) =>
+        ["text-delta", "tool-result", "tool-error", "error"].includes(event.type)
+      )
+    ).toBe(false);
   } finally {
     await state.model.close();
   }

@@ -1,5 +1,7 @@
 import { ASSISTANT_ROUTER_PHASE, buildAssistantStepInstructions } from "./instructions";
 import { assistantErrorMessage } from "./errors";
+import { formatDietAnalysis } from "./diet-analysis";
+import { runAnalyzeDiet } from "./tools/actions";
 import {
   describeMissingNebiusConfig,
   readNebiusAgentConfig,
@@ -140,6 +142,38 @@ export class NebiusCookingAgent implements CookingAgent {
     for (const [index, step] of plan.steps.entries()) {
       if (input.signal?.aborted) return;
       yield { type: "request-step", step };
+      // This authorized read takes no model-supplied arguments. Execute it once
+      // directly, just as confirmed pantry results are reported by the app.
+      if (step.intent === "analyze_diet") {
+        const toolCallId = `diet-${step.id}`;
+        yield { type: "tool-call", toolCallId, toolName: "analyze_diet", input: {} };
+        if (input.signal?.aborted) return;
+        try {
+          const output = await runAnalyzeDiet(this.options.data);
+          if (input.signal?.aborted) return;
+          const text = formatDietAnalysis(output);
+          context = {
+            originalUserMessage: context.originalUserMessage,
+            remainingSteps: plan.steps.slice(index + 1),
+            completedSteps: [...context.completedSteps, { ...step, output }],
+          };
+          yield { type: "request-context", context };
+          yield { type: "tool-result", toolCallId, toolName: "analyze_diet", output };
+          yield { type: "text-delta", text };
+          finalText += `${finalText ? "\n\n" : ""}${text}`;
+        } catch (error) {
+          if (input.signal?.aborted) return;
+          yield {
+            type: "tool-error",
+            toolCallId,
+            toolName: "analyze_diet",
+            error: assistantErrorMessage(error),
+          };
+          yield { type: "finish", text: finalText };
+          return;
+        }
+        continue;
+      }
       const toolName = intentToolName(step.intent);
       const mutation = intentMutationAction(step.intent) !== undefined;
       let confirmed = false;
@@ -210,7 +244,9 @@ export class NebiusCookingAgent implements CookingAgent {
         if (input.signal?.aborted) return;
         if (event.type === "finish") continue;
         if (event.type === "text-delta") {
-          if (!mutation && toolName !== "get_pantry") {
+          // Model preambles can echo the internal step. Only accept prose after
+          // this step's required tool result has actually reached the consumer.
+          if (!mutation && toolName !== "get_pantry" && recorded) {
             stepText += event.text;
             yield event;
           }
