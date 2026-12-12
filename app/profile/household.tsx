@@ -11,6 +11,7 @@ import {
   useRemoveMember,
   useUpdateHouseholdName,
   useSyncSharedStock,
+  useSharePrivateStock,
 } from "~/hooks/queries/useHouseholdQueries";
 import { useAuthStore } from "~/auth/AuthStore";
 import { isValidInviteCodeFormat } from "~/utils/invite-code";
@@ -33,6 +34,7 @@ export default function HouseholdSettingsScreen() {
   const removeMemberMutation = useRemoveMember();
   const updateNameMutation = useUpdateHouseholdName();
   const syncMutation = useSyncSharedStock();
+  const shareMutation = useSharePrivateStock();
   const { lastSyncedAt, syncError, conflict, setConflict, isSyncing } = useHouseholdStore();
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState("");
@@ -234,6 +236,25 @@ export default function HouseholdSettingsScreen() {
       <ListButton
         title="Household cookbook"
         onPress={() => router.push("/profile/household-cookbook")}
+      />
+      <ListButton
+        title={shareMutation.isPending ? "Checking household…" : "Share new pantry items"}
+        onPress={() => {
+          if (shareMutation.isPending || !householdSupabaseId) return;
+          Alert.alert(
+            "Share all private pantry items?",
+            "Everyone in " +
+              household.name +
+              " will be able to see and edit these items, including their quantities and expiry dates. Future additions stay private until you share again.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Share items",
+                onPress: () => shareMutation.mutate({ id: householdSupabaseId, userId: user.id }),
+              },
+            ]
+          );
+        }}
       />
       {conflict && (
         <View className="p-3 rounded-xl bg-muted">

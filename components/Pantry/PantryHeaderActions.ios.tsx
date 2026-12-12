@@ -1,3 +1,4 @@
+import { TEST_IDS } from "~/constants/test-ids";
 import { Pressable, View } from "react-native";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { SymbolView } from "expo-symbols";
@@ -11,13 +12,28 @@ export default function PantryHeaderActions(props: PantryHeaderActionsProps) {
   const { theme } = useUniwind();
   const glass = isLiquidGlassAvailable();
   const actions = [
-    { label: "Search", symbol: "magnifyingglass", onPress: props.onSearch },
-    { label: "Add ingredient", symbol: "plus", onPress: props.onAdd },
-    { label: "Profile", symbol: "person", onPress: props.onProfile },
+    {
+      label: "Search",
+      testID: TEST_IDS.home.searchButton,
+      symbol: "magnifyingglass",
+      onPress: props.onSearch,
+    },
+    {
+      label: "Add ingredient",
+      testID: TEST_IDS.home.addIngredientButton,
+      symbol: "plus",
+      onPress: props.onAdd,
+    },
+    {
+      label: "Profile",
+      testID: TEST_IDS.home.profileButton,
+      symbol: "person",
+      onPress: props.onProfile,
+    },
   ] as const;
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
-      {actions.map(({ label, symbol, onPress }) => (
+      {actions.map(({ label, testID, symbol, onPress }) => (
         <GlassView
           key={label}
           isInteractive
@@ -30,13 +46,20 @@ export default function PantryHeaderActions(props: PantryHeaderActionsProps) {
           }}
         >
           <Pressable
+            testID={testID}
             accessibilityRole="button"
             accessibilityLabel={label}
             disabled={props.disabled}
             onPress={onPress}
             style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           >
-            <SymbolView name={symbol} size={22} tintColor={colors.foreground} weight="regular" />
+            <View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <SymbolView name={symbol} size={22} tintColor={colors.foreground} weight="regular" />
+            </View>
           </Pressable>
         </GlassView>
       ))}

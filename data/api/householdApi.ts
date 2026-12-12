@@ -1,4 +1,4 @@
-import { randomUUID } from "expo-crypto";
+import { assignPrivateStock } from "./sharePrivateStock";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
 import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdRealtimeService } from "~/data/services/HouseholdRealtimeService";
@@ -161,27 +161,8 @@ export const createHousehold = async (name: string): Promise<Household> => {
     return hh as Household;
   });
 
-  // Seed household: assign all existing user stock items to this household
-  const stockCollection = database.collections.get("stock");
-  const allStock = await stockCollection
-    .query(Q.where("household_id", null), Q.where("added_by_user_id", null))
-    .fetch();
-
-  if (allStock.length > 0) {
-    await database.write(async () => {
-      const batchOps = allStock.map((stock) =>
-        stock.prepareUpdate((record) => {
-          const s = record as Stock;
-          s.supabaseId = randomUUID();
-          s.householdId = supabaseHousehold.id;
-          s.addedByUserId = user.id;
-        })
-      );
-      await database.batch(batchOps);
-    });
-  }
-
-  // Sync to backfill supabaseId on seeded stock items
+  // Creation discloses sharing and has already confirmed membership.
+  await assignPrivateStock(supabaseHousehold.id, user.id);
   await householdSyncService.syncHousehold(supabaseHousehold.id);
   householdRealtimeService.subscribe(supabaseHousehold.id);
 

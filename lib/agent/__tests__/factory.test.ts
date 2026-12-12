@@ -59,6 +59,7 @@ it("reports an unavailable connection without exposing configuration details", a
 
 it.each([
   ["what can I cook?", "suggest_recipes"],
+  ["What can I cook with the ingredients in my pantry?", "suggest_recipes"],
   ["any dietary insight for me", "analyze_diet"],
   ["show my pantry", "get_pantry"],
 ])("handles %s without network access", async (content, toolName) => {

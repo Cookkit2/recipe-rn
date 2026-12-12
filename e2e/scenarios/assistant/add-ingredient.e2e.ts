@@ -7,7 +7,7 @@ describe("Assistant", () => {
       .toBeVisible()
       .withTimeout(30000);
 
-    await element(by.label("Search")).tap();
+    await element(by.id(TEST_IDS.home.searchButton)).tap();
     await waitFor(element(by.id(TEST_IDS.search.screen)))
       .toBeVisible()
       .withTimeout(20000);
@@ -27,8 +27,10 @@ describe("Assistant", () => {
       .not.toExist()
       .withTimeout(10000);
 
-    await expect(element(by.id(TEST_IDS.assistant.bubble))).toBeVisible();
-    await expect(element(by.id(TEST_IDS.assistant.list))).toBeVisible();
+    // The visible messages above are the user-facing assertions. The keyboard
+    // covers part of the scrolling container while the composer is focused.
+    await expect(element(by.id(TEST_IDS.assistant.bubble))).toExist();
+    await expect(element(by.id(TEST_IDS.assistant.list))).toExist();
 
     // Closing Search returns to the mounted pantry and checks query invalidation.
     await device.disableSynchronization();

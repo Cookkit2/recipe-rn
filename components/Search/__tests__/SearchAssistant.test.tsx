@@ -7,6 +7,7 @@ import type { CookingAgent, AgentTurnInput } from "~/lib/agent/types";
 import { TEST_IDS } from "~/constants/test-ids";
 
 let mockHeaderHeight = 118;
+let mockSideInsets = { left: 0, right: 0 };
 jest.mock("expo-glass-effect", () => ({
   GlassView: require("react-native").View,
   isLiquidGlassAvailable: () => true,
@@ -109,7 +110,7 @@ jest.mock("~/hooks/useColor", () => ({
   default: () => ({ mutedForeground: "gray" }),
 }));
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 62, bottom: 34 }),
+  useSafeAreaInsets: () => ({ top: 62, bottom: 34, ...mockSideInsets }),
 }));
 jest.mock("@expo/ui/community/bottom-sheet", () => ({
   __esModule: true,
@@ -153,6 +154,7 @@ jest.mock("../IngredientResults", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockHeaderHeight = 118;
+  mockSideInsets = { left: 0, right: 0 };
   mockWebSearch = emptyWebSearch;
   mockTurns.length = 0;
   mockCreateAgent.mockImplementation((): CookingAgent => ({
@@ -273,6 +275,18 @@ it("keeps the mode and close buttons outside the input pill", async () => {
   expect(input.props.value).toBe("egg");
   expect(mockCreateAgent).not.toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("keeps the conversation and input outside the Duo status rail after rotation", async () => {
+  mockSideInsets = { left: 0, right: 72 };
+  const screen = await render(
+    <SearchContent onDismiss={mockBack} transparent initialConversation />
+  );
+  const style = () => StyleSheet.flatten(screen.getByTestId(TEST_IDS.search.screen).props.style);
+  expect(style()).toMatchObject({ marginRight: 72, marginLeft: 0 });
+  mockSideInsets = { left: 72, right: 0 };
+  await screen.rerender(<SearchContent onDismiss={mockBack} transparent initialConversation />);
+  expect(style()).toMatchObject({ marginLeft: 72, marginRight: 0 });
 });
 
 it("submits to AI or Tavily according to the mode of the same native bar", async () => {

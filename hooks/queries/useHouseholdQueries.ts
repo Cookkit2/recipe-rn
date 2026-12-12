@@ -3,6 +3,8 @@ import { useAuthStore } from "~/auth/AuthStore";
 import { householdQueryKeys } from "./householdQueryKeys";
 import * as householdApiFunctions from "~/data/api/householdApi";
 import { useHouseholdStore } from "~/store/HouseholdStore";
+import { sharePrivateStock } from "~/data/api/sharePrivateStock";
+import { pantryQueryKeys } from "./pantryQueryKeys";
 import { toast } from "sonner-native";
 
 /**
@@ -217,6 +219,23 @@ export function useSyncSharedStock() {
   return useMutation({
     mutationFn: (householdSupabaseId: string) =>
       householdApiFunctions.syncSharedStock(householdSupabaseId),
+  });
+}
+
+export function useSharePrivateStock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, userId }: { id: string; userId: string }) => sharePrivateStock(id, userId),
+    retry: false,
+    networkMode: "always",
+    onSuccess: (count) => {
+      void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
+      toast.success(
+        count ? "Pantry items added to household sync." : "No new pantry items to share."
+      );
+    },
+    onError: () =>
+      toast.error("Couldn’t verify your household. Check your connection and try again."),
   });
 }
 

@@ -32,7 +32,7 @@ export async function readIntent(query: string, classify?: Classifier): Promise<
   )
     return "diet";
   if (
-    /^(?:what can i (?:cook|make)(?: tonight| with (?:my ingredients|what i have))?|(?:suggest|show|find)(?: me)? (?:some )?recipes|recipe ideas)$/.test(
+    /^(?:what can i (?:cook|make)(?: tonight| with (?:my ingredients|what i have|the ingredients in my pantry))?|(?:suggest|show|find)(?: me)? (?:some )?recipes|recipe ideas)$/.test(
       text
     )
   )
