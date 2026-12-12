@@ -11,6 +11,7 @@ import { useDistanceCalculation } from "~/hooks/useDistanceCalculation";
 import { toast } from "sonner-native";
 import { openDirections } from "~/services/geolocation";
 import { calculateStoreStatus } from "~/utils/store-hours";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 // Default location (Kuala Lumpur, Malaysia)
 const DEFAULT_LATITUDE = 3.1577;
@@ -24,6 +25,7 @@ const SNAP_EXPANDED = 2;
 export default function GroceryMapPage() {
   const { location, loading: locationLoading, error: locationError } = useLocation();
   const [selectedStore, setSelectedStore] = useState<string | null>(null);
+  const { isDualPane } = useFoldableLayout();
 
   const { data: stores = [], isLoading: storesLoading } = useNearbyStores(
     location?.latitude ?? DEFAULT_LATITUDE,
@@ -131,6 +133,36 @@ export default function GroceryMapPage() {
     return calculateStoreStatus(selectedStoreData.opening_hours);
   }, [selectedStoreData?.opening_hours]);
 
+  const storePanelContent = selectedStoreData ? (
+    <StoreInfoCard
+      store={{
+        name: selectedStoreData.name,
+        address: selectedStoreData.address ?? "Unknown address",
+        distance: selectedStoreData.distance,
+        totalPriceCents: 0, // Pending Phase 2: Price Integration
+        isOpen: storeStatus.isOpen,
+        closingTime: storeStatus.closingTime,
+        latitude: selectedStoreData.latitude ?? DEFAULT_LATITUDE,
+        longitude: selectedStoreData.longitude ?? DEFAULT_LONGITUDE,
+      }}
+      onPressViewPrices={() => handleViewPrices(selectedStoreData.id)}
+      onPressNavigate={() =>
+        handleNavigate({
+          name: selectedStoreData.name,
+          address: selectedStoreData.address ?? "",
+          distance: selectedStoreData.distance,
+          totalPriceCents: 0, // Pending Phase 2: Price Integration
+          isOpen: storeStatus.isOpen,
+          closingTime: storeStatus.closingTime,
+          latitude: selectedStoreData.latitude ?? DEFAULT_LATITUDE,
+          longitude: selectedStoreData.longitude ?? DEFAULT_LONGITUDE,
+        })
+      }
+    />
+  ) : (
+    <MiniStoreList stores={miniListStores} onStorePress={handleStoreSelect} />
+  );
+
   return (
     <>
       <Stack.Screen options={{ title: "Find Stores" }} />
@@ -142,42 +174,20 @@ export default function GroceryMapPage() {
           onMarkerPress={handleStoreSelect}
         />
 
-        <BottomSheet
-          ref={bottomSheetRef}
-          snapPoints={["10%", "25%", "50%"]}
-          index={1}
-          onChange={handleSheetChange}
-        >
-          {selectedStoreData ? (
-            <StoreInfoCard
-              store={{
-                name: selectedStoreData.name,
-                address: selectedStoreData.address ?? "Unknown address",
-                distance: selectedStoreData.distance,
-                totalPriceCents: 0, // Pending Phase 2: Price Integration
-                isOpen: storeStatus.isOpen,
-                closingTime: storeStatus.closingTime,
-                latitude: selectedStoreData.latitude ?? DEFAULT_LATITUDE,
-                longitude: selectedStoreData.longitude ?? DEFAULT_LONGITUDE,
-              }}
-              onPressViewPrices={() => handleViewPrices(selectedStoreData.id)}
-              onPressNavigate={() =>
-                handleNavigate({
-                  name: selectedStoreData.name,
-                  address: selectedStoreData.address ?? "",
-                  distance: selectedStoreData.distance,
-                  totalPriceCents: 0, // Pending Phase 2: Price Integration
-                  isOpen: storeStatus.isOpen,
-                  closingTime: storeStatus.closingTime,
-                  latitude: selectedStoreData.latitude ?? DEFAULT_LATITUDE,
-                  longitude: selectedStoreData.longitude ?? DEFAULT_LONGITUDE,
-                })
-              }
-            />
-          ) : (
-            <MiniStoreList stores={miniListStores} onStorePress={handleStoreSelect} />
-          )}
-        </BottomSheet>
+        {isDualPane ? (
+          <View className="absolute top-4 bottom-8 left-4 w-80 rounded-3xl overflow-hidden bg-background shadow-xl z-10">
+            {storePanelContent}
+          </View>
+        ) : (
+          <BottomSheet
+            ref={bottomSheetRef}
+            snapPoints={["10%", "25%", "50%"]}
+            index={1}
+            onChange={handleSheetChange}
+          >
+            {storePanelContent}
+          </BottomSheet>
+        )}
       </View>
     </>
   );

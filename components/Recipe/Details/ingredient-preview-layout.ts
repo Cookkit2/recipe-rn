@@ -43,7 +43,9 @@ export function ingredientOverlayLayout(
   }
   return {
     sourceClipTop: insets.top + 48,
-    sourceClipBottom: insets.bottom + 72,
+    // The route's Cook action sits above this layer; don't erase a full-width
+    // band of ingredient images to reserve space for one floating button.
+    sourceClipBottom: insets.bottom,
     left: (width - panelWidth) / 2,
     top: panelTop,
     width: panelWidth,

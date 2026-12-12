@@ -100,8 +100,8 @@ export function OrbitingAvatars({
 }
 
 export default function DisplayCards() {
-  const { width } = useWindowDimensions();
-  const size = width * 0.9;
+  const { width, height } = useWindowDimensions();
+  const size = Math.min(width * 0.9, height * 0.42, 360);
 
   const center = size / 2;
 

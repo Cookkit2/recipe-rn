@@ -9,10 +9,12 @@ import { useLeftovers, useLeftoverActions } from "~/hooks/queries/useLeftovers";
 import LeftoverForm from "~/components/Leftovers/LeftoverForm";
 import type { Leftover, LeftoverStatus } from "~/types/Leftover";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function LeftoversPage() {
   const params = useLocalSearchParams<{ recipeId?: string; recipeName?: string; add?: string }>();
   const colors = useColors();
+  const { isDualPane } = useFoldableLayout();
   const [formOpen, setFormOpen] = useState(params.add === "1");
   const [editing, setEditing] = useState<Leftover | undefined>();
   const { data: items = [], isLoading, error, refetch } = useLeftovers();
@@ -68,61 +70,70 @@ export default function LeftoversPage() {
             </Button>
           </View>
         ) : (
-          items.map((item) => (
-            <View key={item.id} className="rounded-xl bg-muted/50 p-4 gap-2">
-              <P className="font-urbanist-semibold">{item.name}</P>
-              <P className="font-urbanist-regular text-xs text-muted-foreground">
-                {item.servings} servings · Prepared {item.cookedAt.toLocaleDateString()}
-              </P>
-              {item.remindAt && (
+          <View className={isDualPane ? "flex-row flex-wrap gap-3" : "gap-3"}>
+            {items.map((item) => (
+              <View
+                key={item.id}
+                className={
+                  isDualPane
+                    ? "w-[48%] flex-grow rounded-xl bg-muted/50 p-4 gap-2"
+                    : "rounded-xl bg-muted/50 p-4 gap-2"
+                }
+              >
+                <P className="font-urbanist-semibold">{item.name}</P>
                 <P className="font-urbanist-regular text-xs text-muted-foreground">
-                  Reminder:{" "}
-                  {item.remindAt.toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
+                  {item.servings} servings · Prepared {item.cookedAt.toLocaleDateString()}
                 </P>
-              )}
-              <View className="flex-row gap-2">
-                <Button
-                  size="sm"
-                  disabled={setStatus.isPending}
-                  onPress={() => complete(item, "eaten")}
-                >
-                  <Text className="font-urbanist-semibold">Eaten</Text>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onPress={() => {
-                    setEditing(item);
-                    setFormOpen(true);
-                  }}
-                >
-                  <Text className="font-urbanist-semibold">Edit</Text>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={setStatus.isPending}
-                  onPress={() =>
-                    Alert.alert("Discard leftovers?", item.name, [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Discard",
-                        style: "destructive",
-                        onPress: () => complete(item, "discarded"),
-                      },
-                    ])
-                  }
-                >
-                  <Text className="font-urbanist-semibold text-destructive">Discard</Text>
-                </Button>
+                {item.remindAt && (
+                  <P className="font-urbanist-regular text-xs text-muted-foreground">
+                    Reminder:{" "}
+                    {item.remindAt.toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </P>
+                )}
+                <View className="flex-row gap-2">
+                  <Button
+                    size="sm"
+                    disabled={setStatus.isPending}
+                    onPress={() => complete(item, "eaten")}
+                  >
+                    <Text className="font-urbanist-semibold">Eaten</Text>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => {
+                      setEditing(item);
+                      setFormOpen(true);
+                    }}
+                  >
+                    <Text className="font-urbanist-semibold">Edit</Text>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={setStatus.isPending}
+                    onPress={() =>
+                      Alert.alert("Discard leftovers?", item.name, [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                          text: "Discard",
+                          style: "destructive",
+                          onPress: () => complete(item, "discarded"),
+                        },
+                      ])
+                    }
+                  >
+                    <Text className="font-urbanist-semibold text-destructive">Discard</Text>
+                  </Button>
+                </View>
               </View>
-            </View>
-          ))
+            ))}
+          </View>
         )}
       </ScrollView>
       {formOpen && (

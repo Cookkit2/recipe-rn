@@ -22,10 +22,14 @@ import CameraLayout from "~/components/Camera/CameraLayout";
 import { CAMERA_PHOTO_OUTPUT_OPTIONS } from "~/constants/camera";
 import { useCreateIngredientStore } from "~/store/CreateIngredientContext";
 import { scheduleOnRN } from "react-native-worklets";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { ConfirmationListPane } from "./confirmation";
 
 export default function CreateIngredient() {
   const { hasPermission, handlePermissionRequest } = useCameraPermissions();
-  const { updateFramePosition } = useCreateIngredientStore();
+  const { updateFramePosition, updatePreviewSize } = useCreateIngredientStore();
+  const { isDualPane, hingeGutter, height } = useFoldableLayout();
+  const previewMaxHeight = Math.round(height * 0.62);
 
   const camera = useRef<CameraRef>(null);
   const device = useCameraDevice("back");
@@ -68,27 +72,29 @@ export default function CreateIngredient() {
     };
   }, []);
 
-  if (!hasPermission) {
-    // Camera permissions are not granted yet.
-    return (
-      <View className="flex-1 bg-black justify-center items-center px-6">
-        <View className="items-center space-y-6">
-          <CameraIcon className="text-white" size={64} />
-          <H4 className="text-center text-white">Camera Access Required</H4>
-          <P className="text-center text-gray-300">
-            We need access to your camera to help you add ingredients by taking photos
-          </P>
-          <Button variant="default" className="mt-4" onPress={handlePermissionRequest}>
-            <P className="text-primary-foreground">Enable Camera</P>
-          </Button>
-        </View>
+  const cameraPane = !hasPermission ? (
+    <View className="flex-1 bg-black justify-center items-center px-6">
+      <View className="items-center space-y-6">
+        <CameraIcon className="text-white" size={64} />
+        <H4 className="text-center text-white">Camera Access Required</H4>
+        <P className="text-center text-gray-300">
+          We need access to your camera to help you add ingredients by taking photos
+        </P>
+        <Button variant="default" className="mt-4" onPress={handlePermissionRequest}>
+          <P className="text-primary-foreground">Enable Camera</P>
+        </Button>
       </View>
-    );
-  }
-
-  return (
+    </View>
+  ) : (
     <CameraLayout>
-      <View className="relative w-full aspect-3/4 z-1">
+      <View
+        className="relative w-full aspect-3/4 self-center z-1 overflow-hidden"
+        style={{ maxHeight: previewMaxHeight }}
+        onLayout={(event) => {
+          const { width: layoutWidth, height: layoutHeight } = event.nativeEvent.layout;
+          updatePreviewSize({ width: layoutWidth, height: layoutHeight });
+        }}
+      >
         {isCameraAvailable ? (
           <GestureDetector gesture={tapGesture}>
             <Camera
@@ -118,4 +124,24 @@ export default function CreateIngredient() {
       <CameraActionRow photoOutput={photoOutput} isCameraAvailable={isCameraAvailable} />
     </CameraLayout>
   );
+
+  if (isDualPane) {
+    return (
+      <View className="flex-1 flex-row bg-black">
+        <View className="flex-1">{cameraPane}</View>
+        <View
+          style={{ width: hingeGutter }}
+          className="items-center justify-center bg-black"
+          pointerEvents="none"
+        >
+          <View className="w-[1px] h-full bg-white/15" />
+        </View>
+        <View className="flex-1 bg-background">
+          <ConfirmationListPane embedded />
+        </View>
+      </View>
+    );
+  }
+
+  return cameraPane;
 }

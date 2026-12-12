@@ -19,10 +19,13 @@ import {
   requestNotificationPermissions,
   getNotificationPermissions,
 } from "~/lib/notifications";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
-export default function ConfirmationPage() {
+export function ConfirmationListPane({ embedded = false }: { embedded?: boolean }) {
   const { bottom } = useSafeAreaInsets();
   const { processPantryItems } = useCreateIngredientStore();
+  const { isDualPane } = useFoldableLayout();
+  const numColumns = !embedded && isDualPane ? 2 : 1;
 
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -31,8 +34,10 @@ export default function ConfirmationPage() {
   const [isSavingIngredients, setIsSavingIngredients] = useState(false);
 
   useEffect(() => {
-    setStatusBarStyle("auto", true);
-  }, []);
+    if (!embedded) {
+      setStatusBarStyle("auto", true);
+    }
+  }, [embedded]);
 
   const completedItems = processPantryItems.filter((item) => item.status === undefined);
 
@@ -69,15 +74,20 @@ export default function ConfirmationPage() {
   );
 
   return (
-    <>
+    <View className="flex-1 bg-background">
       <Animated.FlatList
+        key={`confirm-cols-${numColumns}`}
+        numColumns={numColumns}
         contentInsetAdjustmentBehavior="automatic"
         data={processPantryItems}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         itemLayoutAnimation={LinearTransition.easing(Easing.out(Easing.cubic))}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: bottom + 80 }}
+        contentContainerStyle={{
+          paddingBottom: bottom + 80,
+          flexGrow: processPantryItems.length === 0 ? 1 : undefined,
+        }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         className="px-3 pb-3 bg-background"
@@ -87,12 +97,14 @@ export default function ConfirmationPage() {
         initialNumToRender={5}
         windowSize={5}
         ListEmptyComponent={() => (
-          <View className="py-16 items-center justify-center">
+          <View className="flex-1 py-16 px-4 items-center justify-center">
             <H4 className="text-muted-foreground text-center font-urbanist-semibold">
               There is nothing to be added
             </H4>
             <P className="text-muted-foreground text-center font-urbanist-regular text-sm mt-1">
-              Go back to take more photos
+              {embedded
+                ? "Capture or speak ingredients on the left to review them here"
+                : "Go back to take more photos"}
             </P>
           </View>
         )}
@@ -119,6 +131,10 @@ export default function ConfirmationPage() {
           </TextShimmer>
         </Button>
       </View>
-    </>
+    </View>
   );
+}
+
+export default function ConfirmationPage() {
+  return <ConfirmationListPane />;
 }

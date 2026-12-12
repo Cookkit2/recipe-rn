@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { View, type LayoutChangeEvent } from "react-native";
 import { createListRows, rangeForRows, type ListRow } from "./rows";
 import type { RecyclingListProps } from "./types";
 
@@ -99,17 +99,18 @@ export function GridRow<T>({
   );
 }
 
-/** Pin hosted Yoga rows to the measured cross-axis size; percentage widths can feed back through native measurement. */
+/** Native recyclers must start with the actual, visible pane bounds rather than window-size guesses. */
 export function useListViewport(contentPadding: RecyclingListProps<unknown>["contentPadding"]) {
-  const windowSize = useWindowDimensions();
-  const [measuredWidth, setMeasuredWidth] = useState<number>();
-  const onLayout = useCallback(
-    (event: LayoutChangeEvent) => setMeasuredWidth(event.nativeEvent.layout.width),
-    []
-  );
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setSize((previous) =>
+      previous.width === width && previous.height === height ? previous : { width, height }
+    );
+  }, []);
   const rowWidth = Math.max(
     0,
-    (measuredWidth ?? windowSize.width) - (contentPadding?.left ?? 0) - (contentPadding?.right ?? 0)
+    size.width - (contentPadding?.left ?? 0) - (contentPadding?.right ?? 0)
   );
-  return { rowWidth, onLayout };
+  return { rowWidth, onLayout, isReady: rowWidth > 0 && size.height > 0 };
 }

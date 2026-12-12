@@ -4,19 +4,19 @@ import Animated from "react-native-reanimated";
 import useSelectionRing from "~/hooks/animation/useSelectionRing";
 import { SharedGroupButton } from "./SharedGroupButton";
 
+// Unlike percentage flex-basis, widths resize correctly during native modal presentation.
 const COLUMN_CLASS_MAP = {
-  1: "basis-full",
-  2: "basis-1/2",
-  3: "basis-1/3",
-  4: "basis-1/4",
+  1: "w-full",
+  2: "w-1/2",
+  3: "w-1/3",
+  4: "w-1/4",
 } as const;
 
 function getSegmentedButtonWidthClassName(buttonCount: number, columns: number): string {
   const resolvedColumns = buttonCount === 2 ? 2 : columns;
-  const basisClass =
-    COLUMN_CLASS_MAP[resolvedColumns as keyof typeof COLUMN_CLASS_MAP] ?? "basis-1/3";
+  const widthClass = COLUMN_CLASS_MAP[resolvedColumns as keyof typeof COLUMN_CLASS_MAP] ?? "w-1/3";
 
-  return `${basisClass} px-1.5`;
+  return `${widthClass} px-1.5`;
 }
 
 export type GroupButton<T> = {

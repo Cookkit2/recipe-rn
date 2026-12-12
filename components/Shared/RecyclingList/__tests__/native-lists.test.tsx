@@ -84,6 +84,15 @@ const renderItem = ({ item, index }: { item: Item; index: number }) => (
 const modifier = (element: any, type: string) =>
   element.props.modifiers.find((entry: any) => entry.type === type);
 
+async function renderLaidOut(element: React.ReactElement<{ testID?: string }>) {
+  const testID = element.props.testID ?? "viewport";
+  const screen = await render(React.cloneElement(element, { testID }));
+  await fireEvent(screen.getByTestId(testID), "layout", {
+    nativeEvent: { layout: { width: 375, height: 600, x: 0, y: 0 } },
+  });
+  return screen;
+}
+
 it.each([
   ["ios", IOSList],
   ["android", AndroidList],
@@ -91,7 +100,7 @@ it.each([
   "%s passes grid rows to native recycling without rendering the dataset",
   async (platform, List) => {
     const renderCell = jest.fn(renderItem);
-    const screen = await render(
+    const screen = await renderLaidOut(
       <List
         data={data}
         keyExtractor={keyExtractor}
@@ -112,7 +121,7 @@ it.each([
 it("iOS reports original item ranges and ignores callbacks from rows removed by filtering", async () => {
   const visible = jest.fn();
   const offset = jest.fn();
-  const screen = await render(
+  const screen = await renderLaidOut(
     <IOSList
       data={data}
       keyExtractor={keyExtractor}
@@ -144,7 +153,7 @@ it("iOS reports original item ranges and ignores callbacks from rows removed by 
 
 it("iOS uses native scroll targets for snapping and active-card callbacks on iOS 17+", async () => {
   const active = jest.fn();
-  const screen = await render(
+  const screen = await renderLaidOut(
     <IOSList
       data={data}
       keyExtractor={keyExtractor}
@@ -166,7 +175,7 @@ it("iOS uses native scroll targets for snapping and active-card callbacks on iOS
 
 it("Android forwards snapping and follows cards that are mostly visible", async () => {
   const active = jest.fn();
-  const screen = await render(
+  const screen = await renderLaidOut(
     <AndroidList
       data={data}
       keyExtractor={keyExtractor}
@@ -193,7 +202,7 @@ it("Android keeps the refresh indicator active until the refetch settles", async
         finish = resolve;
       })
   );
-  const screen = await render(
+  const screen = await renderLaidOut(
     <AndroidList
       data={[]}
       keyExtractor={keyExtractor}
@@ -229,9 +238,51 @@ it.each([
   ["ios", IOSList],
   ["android", AndroidList],
 ] as const)(
+  "%s waits for a bounded viewport before creating native recycled rows",
+  async (platform, List) => {
+    const renderCell = jest.fn(renderItem);
+    const screen = await render(
+      <List
+        testID="viewport"
+        data={data.slice(0, 6)}
+        keyExtractor={keyExtractor}
+        renderItem={renderCell}
+        numColumns={3}
+        contentPadding={{ left: 12, right: 12 }}
+      />
+    );
+    expect(screen.queryByTestId(`${platform}-host`)).toBeNull();
+    expect(renderCell).not.toHaveBeenCalled();
+
+    const resize = (width: number, height: number) =>
+      fireEvent(screen.getByTestId("viewport"), "layout", {
+        nativeEvent: { layout: { width, height, x: 0, y: 0 } },
+      });
+
+    // The compact recipe sheet can be mounted but hidden before the Duo unfolds.
+    await resize(466, 0);
+    expect(renderCell).not.toHaveBeenCalled();
+
+    await resize(420, 528);
+    expect(screen.getByTestId(`${platform}-host`)).toBeTruthy();
+    expect(renderCell).toHaveBeenCalledTimes(6);
+    expect(screen.getByText("0:0").parent?.parent?.props.style.width).toBe(396);
+
+    await resize(0, 0);
+    expect(screen.queryByTestId(`${platform}-host`)).toBeNull();
+    await resize(320, 600);
+    expect(screen.getByText("0:0").parent?.parent?.props.style.width).toBe(296);
+    expect(screen.getByText("5:5")).toBeTruthy();
+  }
+);
+
+it.each([
+  ["ios", IOSList],
+  ["android", AndroidList],
+] as const)(
   "%s pins hosted grid width to its actual viewport after a layout change",
   async (_platform, List) => {
-    const screen = await render(
+    const screen = await renderLaidOut(
       <List
         testID="viewport"
         data={data.slice(0, 3)}

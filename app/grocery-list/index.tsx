@@ -12,9 +12,11 @@ import { useMealPlanCalendar } from "~/store/MealPlanCalendarContext";
 import { WeekNavigationHeader } from "~/app/meal-plan/components/WeekNavigationHeader";
 import GroceryListHeaderRight from "~/components/GroceryList/GroceryListHeaderRight";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function GroceryListPage() {
   const colors = useColors();
+  const { isDualPane } = useFoldableLayout();
   const { selectedWeek, changeSelectedWeek } = useMealPlanCalendar();
   const { sections, stats, isLoading, isEmpty, hasNeededItems, error, refetch } = useGroceryList();
   const {
@@ -133,6 +135,8 @@ export default function GroceryListPage() {
       {toolbar}
       {weekNavigation}
       <FlatList
+        key={isDualPane ? "grocery-2" : "grocery-1"}
+        numColumns={isDualPane ? 2 : 1}
         data={allItems}
         ListHeaderComponent={<GroceryListHeader />}
         keyExtractor={(item) => item.normalizedName}
@@ -141,12 +145,14 @@ export default function GroceryListPage() {
         className="flex-1 bg-background"
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
-          <GroceryListItem
-            item={item}
-            isSelectionMode={isSelectionMode}
-            isSelected={selectedItemNames.has(item.normalizedName)}
-            onToggleSelect={() => toggleItemSelection(item.normalizedName)}
-          />
+          <View className="flex-1">
+            <GroceryListItem
+              item={item}
+              isSelectionMode={isSelectionMode}
+              isSelected={selectedItemNames.has(item.normalizedName)}
+              onToggleSelect={() => toggleItemSelection(item.normalizedName)}
+            />
+          </View>
         )}
       />
     </View>

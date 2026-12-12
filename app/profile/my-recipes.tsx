@@ -14,6 +14,7 @@ import useColors from "~/hooks/useColor";
 import type { Recipe } from "~/types/Recipe";
 import { filterRecipesForSearch } from "~/utils/filterRecipesForSearch";
 import type { SearchBarCommands } from "react-native-screens";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const renderRecipe = ({ item }: { item: Recipe }) => (
   <RecipeItemCard recipe={item} titleClassName="text-foreground" />
@@ -23,6 +24,7 @@ export default function MyRecipesScreen() {
   const router = useRouter();
   const colors = useColors();
   const { bottom } = useSafeAreaInsets();
+  const { gridColumns } = useFoldableLayout();
   const { data: recipes = [], isPending, error, refetch } = useMyRecipes();
   const [search, setSearch] = useState("");
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
@@ -140,12 +142,12 @@ export default function MyRecipesScreen() {
           )}
           <RecyclingList
             // A new query starts at the top with a fresh native recycling window.
-            key={query}
+            key={`${query}-${gridColumns}`}
             testID="my-recipes-list"
             data={filteredRecipes}
             keyExtractor={(recipe) => recipe.id}
             renderItem={renderRecipe}
-            numColumns={2}
+            numColumns={gridColumns}
             estimatedItemSize={270}
             className="bg-background"
             contentPadding={{ left: 12, right: 12, top: 8, bottom: bottom + 16 }}

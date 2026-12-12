@@ -135,37 +135,39 @@ export default function RecyclingList<T>(props: RecyclingListProps<T>) {
       className={props.className}
       style={[horizontal ? undefined : { flex: 1 }, props.style]}
     >
-      <Host style={{ flex: 1 }}>
-        {horizontal ? (
-          <LazyRow
-            contentPadding={contentPadding}
-            horizontalArrangement={{ spacedBy: props.itemSpacing ?? 0 }}
-            snapToItems={props.snapToItems}
-            modifiers={[fillMaxSize()]}
-          >
-            <LazyRow.Items
-              data={rows}
-              keyExtractor={(row) => row.key}
-              estimatedItemSize={props.itemSize!}
-              overscanCount={props.overscanCount ?? 4}
+      {viewport.isReady && (
+        <Host style={{ flex: 1 }}>
+          {horizontal ? (
+            <LazyRow
+              contentPadding={contentPadding}
+              horizontalArrangement={{ spacedBy: props.itemSpacing ?? 0 }}
+              snapToItems={props.snapToItems}
+              modifiers={[fillMaxSize()]}
             >
-              {renderRow}
-            </LazyRow.Items>
-          </LazyRow>
-        ) : props.onRefresh ? (
-          <PullToRefreshBox
-            isRefreshing={refreshing}
-            onRefresh={() => {
-              void refresh();
-            }}
-            modifiers={[fillMaxSize()]}
-          >
-            {column}
-          </PullToRefreshBox>
-        ) : (
-          column
-        )}
-      </Host>
+              <LazyRow.Items
+                data={rows}
+                keyExtractor={(row) => row.key}
+                estimatedItemSize={props.itemSize!}
+                overscanCount={props.overscanCount ?? 4}
+              >
+                {renderRow}
+              </LazyRow.Items>
+            </LazyRow>
+          ) : props.onRefresh ? (
+            <PullToRefreshBox
+              isRefreshing={refreshing}
+              onRefresh={() => {
+                void refresh();
+              }}
+              modifiers={[fillMaxSize()]}
+            >
+              {column}
+            </PullToRefreshBox>
+          ) : (
+            column
+          )}
+        </Host>
+      )}
     </View>
   );
 }

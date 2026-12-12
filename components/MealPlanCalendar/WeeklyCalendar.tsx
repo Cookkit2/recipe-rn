@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { View, ScrollView, useWindowDimensions, ActivityIndicator } from "react-native";
+import { View, ScrollView, ActivityIndicator } from "react-native";
 import { P } from "~/components/ui/typography";
 import { useMealPlanCalendar, type MealDropHandler } from "~/store/MealPlanCalendarContext";
 import { useCalendarMealPlans } from "~/hooks/queries/useCalendarMealPlans";
@@ -7,6 +7,7 @@ import type { DayMealPlan, MealSlot } from "~/types/MealPlan";
 import { groupMealsByDay } from "~/utils/meal-plan-calendar";
 import DayColumn from "./DayColumn";
 import { useMealDragAutoScroll } from "./useMealDragAutoScroll";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 interface WeeklyCalendarProps {
   /**
@@ -26,7 +27,9 @@ interface WeeklyCalendarProps {
  * Each day column shows meal slots (breakfast, lunch, dinner, snack).
  */
 export default function WeeklyCalendar({ onMealSlotPress, onMealSlotDrop }: WeeklyCalendarProps) {
-  const { width } = useWindowDimensions();
+  const { width, isDualPane } = useFoldableLayout();
+  const dayColumnWidth =
+    width >= 900 ? width / 7 : isDualPane ? width / 5 : width < 480 ? width / 2.2 : width / 3;
   const { selectedWeek, dragState } = useMealPlanCalendar();
   const verticalScroll = useMealDragAutoScroll();
   const horizontalScroll = useMealDragAutoScroll(true);
@@ -64,7 +67,7 @@ export default function WeeklyCalendar({ onMealSlotPress, onMealSlotDrop }: Week
         key={index}
         dayMealPlan={dayMealPlan}
         isFirstDay={isFirstDay}
-        width={width / 3}
+        width={dayColumnWidth}
         onMealSlotPress={onMealSlotPress}
         onMealSlotDrop={onMealSlotDrop}
       />

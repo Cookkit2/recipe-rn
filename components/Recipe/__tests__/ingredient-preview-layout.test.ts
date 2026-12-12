@@ -63,3 +63,8 @@ it("keeps enlarged and multiline ingredient labels tappable without dismissing",
     isIngredientGalleryItemAtPoint({ x, y: layout.rowTops[3]! - 12 }, layout, heights, 2)
   ).toBe(false);
 });
+
+it("leaves the strip visible to the bottom safe inset on the short cover screen", () => {
+  const layout = ingredientOverlayLayout(466, 678, { top: 59, bottom: 34 }, 12);
+  expect(678 - layout.sourceClipBottom).toBeGreaterThanOrEqual(544 + 72);
+});

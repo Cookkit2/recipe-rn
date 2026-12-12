@@ -23,7 +23,8 @@ import * as Haptics from "expo-haptics";
 export const IngredientsContent: React.FC<{
   ingredients: RecipeIngredient[];
   totalSteps: number;
-}> = ({ ingredients }) => {
+  hideStartButton?: boolean;
+}> = ({ ingredients, hideStartButton = false }) => {
   const colors = useColors();
   const { data: filteredPantryItems = [] } = usePantryItemsByType("all");
   const { usedIngredientIds, toggleIngredient, allIngredientsUsed, goToNextStep } =
@@ -68,7 +69,7 @@ export const IngredientsContent: React.FC<{
             </View>
           ))}
         </View>
-        {allIngredientsUsed && (
+        {allIngredientsUsed && !hideStartButton && (
           <Button
             size="lg"
             onPress={() => goToNextStep(servings)}

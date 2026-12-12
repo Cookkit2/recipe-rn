@@ -1,15 +1,13 @@
 import React from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { Button } from "~/components//ui/button";
 import { H4 } from "~/components//ui/typography";
-import { useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Recipe } from "~/types/Recipe";
-import { storage } from "~/data";
-import { RECIPE_COOKED_KEY } from "~/constants/storage-keys";
-import { presentPaywallIfNeeded } from "~/utils/subscription-utils";
-import { UtensilsCrossedIcon, Edit2Icon, HeartIcon } from "lucide-uniwind";
-import TextShimmer from "~/components/ui/TextShimmer";
+import { Edit2Icon, HeartIcon } from "lucide-uniwind";
+import CookAction from "~/components/Shared/CookAction";
+import { useStartCooking } from "~/hooks/useStartCooking";
 
 export type BottomActionBarProps = {
   recipe: Recipe;
@@ -24,6 +22,8 @@ export type BottomActionBarProps = {
   onEdit?: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
+  placement?: "floating" | "inline";
+  hidden?: boolean;
 };
 
 const BottomActionBar = ({
@@ -39,41 +39,15 @@ const BottomActionBar = ({
   onEdit,
   isFavorite = false,
   onToggleFavorite,
+  placement = "floating",
+  hidden = false,
 }: BottomActionBarProps) => {
-  const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
-  const isRecipeCooked = storage.get(RECIPE_COOKED_KEY) === true;
-
-  const navigateToCookingSteps = async () => {
-    const targetRecipeId = baseRecipeId || recipe.id;
-    const targetTailoredId = tailoredRecipeId || "";
-    const targetPath =
-      mode === "tailored"
-        ? {
-            pathname: "/recipes/[recipeId]/steps" as const,
-            params: {
-              recipeId: targetRecipeId,
-              tailored: "1",
-              tailoredId: targetTailoredId,
-            },
-          }
-        : {
-            pathname: "/recipes/[recipeId]/steps" as const,
-            params: { recipeId: targetRecipeId },
-          };
-
-    if (!isRecipeCooked) {
-      router.push(targetPath);
-      return;
-    }
-
-    // User have tried to cook a recipe
-    // Present paywall if not subscribed
-    const isPurchased = await presentPaywallIfNeeded({ triggerSource: "recipe_start_cooking" });
-    if (isPurchased) {
-      router.push(targetPath);
-    }
-  };
+  const { bottom, left, right } = useSafeAreaInsets();
+  const navigateToCookingSteps = useStartCooking({
+    recipeId: baseRecipeId || recipe.id,
+    tailoredRecipeId,
+    mode,
+  });
 
   const showToggle = hasTailored;
   const toggleLabel = mode === "tailored" ? "View original" : "View tailored";
@@ -81,10 +55,67 @@ const BottomActionBar = ({
   const showEdit = onEdit !== undefined && mode === "original";
   const showFavorite = onToggleFavorite !== undefined;
 
+  if (hidden) return null;
+
+  if (Platform.OS === "ios") {
+    return (
+      <Stack.Toolbar placement="bottom">
+        <Stack.Toolbar.Spacer />
+        {showFavorite && (
+          <Stack.Toolbar.Button
+            icon={isFavorite ? "heart.fill" : "heart"}
+            onPress={onToggleFavorite}
+            disabled={isTailoring}
+            accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
+          />
+        )}
+        {showEdit && (
+          <Stack.Toolbar.Button icon="square.and.pencil" onPress={onEdit} disabled={isTailoring}>
+            Edit
+          </Stack.Toolbar.Button>
+        )}
+        {showTailor && (
+          <Stack.Toolbar.Button
+            icon="sparkles"
+            onPress={onTailor}
+            disabled={isTailoring}
+            accessibilityLabel={isTailoring ? "Tailoring recipe" : "Tailor recipe to ingredients"}
+          >
+            {isTailoring ? "Tailoring…" : "Tailor"}
+          </Stack.Toolbar.Button>
+        )}
+        {showToggle && (
+          <Stack.Toolbar.Button
+            icon="arrow.triangle.2.circlepath"
+            onPress={onToggleMode}
+            disabled={isTailoring}
+            accessibilityLabel={toggleLabel}
+          >
+            {toggleLabel}
+          </Stack.Toolbar.Button>
+        )}
+        <CookAction
+          label="Cook"
+          accessibilityLabel="Start cooking recipe"
+          onPress={navigateToCookingSteps}
+        />
+        <Stack.Toolbar.Spacer />
+      </Stack.Toolbar>
+    );
+  }
+
   return (
     <View
-      className="absolute left-0 right-0 pt-3 flex-row items-center justify-center gap-2"
-      style={{ bottom: bottom + 8 }}
+      className={
+        placement === "inline"
+          ? "flex-row flex-wrap items-center justify-center gap-2"
+          : "absolute left-0 right-0 pt-3 flex-row items-center justify-center gap-2"
+      }
+      style={
+        placement === "floating"
+          ? { bottom: bottom + 8, paddingLeft: left, paddingRight: right, zIndex: 1 }
+          : undefined
+      }
     >
       {showFavorite && (
         <Button
@@ -140,17 +171,11 @@ const BottomActionBar = ({
           <H4 className="font-urbanist-semibold">{toggleLabel}</H4>
         </Button>
       )}
-      <Button
-        size="lg"
-        className="rounded-2xl border-continuous bg-foreground"
+      <CookAction
+        label="Cook"
         onPress={navigateToCookingSteps}
         accessibilityLabel="Start cooking recipe"
-      >
-        <TextShimmer className="flex-row items-center gap-2 justify-center">
-          <UtensilsCrossedIcon className="text-background" size={18} strokeWidth={3} />
-          <H4 className="font-urbanist-bold text-background">Cook</H4>
-        </TextShimmer>
-      </Button>
+      />
     </View>
   );
 };

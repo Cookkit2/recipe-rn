@@ -11,7 +11,15 @@ import { usePantryStore } from "~/store/PantryContext";
 import ShapeContainer from "~/components/Shared/Shapes/ShapeContainer";
 import { memo } from "react";
 
-const IngredientItemCard = ({ item, index }: { item: PantryCardItem; index: number }) => {
+const IngredientItemCard = ({
+  item,
+  index,
+  numColumns = 2,
+}: {
+  item: PantryCardItem;
+  index: number;
+  numColumns?: number;
+}) => {
   const colors = useColors();
 
   const { animatedStyle, roundedStyle, onPressIn, onPressOut } = useButtonAnimation(true, 24);
@@ -27,7 +35,10 @@ const IngredientItemCard = ({ item, index }: { item: PantryCardItem; index: numb
   };
 
   return (
-    <Animated.View style={[animatedStyle]} className="p-3 max-w-[50%]">
+    <Animated.View
+      style={[animatedStyle, { maxWidth: `${100 / numColumns}%` }]}
+      className="p-3 flex-1"
+    >
       <Link href={`/ingredient/${item.id}`} asChild>
         <Pressable
           accessibilityRole="button"
@@ -94,6 +105,7 @@ export default memo(IngredientItemCard, (prevProps, nextProps) => {
     prevProps.item.unit === nextProps.item.unit &&
     prevProps.item.image_url === nextProps.item.image_url &&
     prevProps.item.background_color === nextProps.item.background_color &&
-    prevProps.index === nextProps.index
+    prevProps.index === nextProps.index &&
+    prevProps.numColumns === nextProps.numColumns
   );
 });

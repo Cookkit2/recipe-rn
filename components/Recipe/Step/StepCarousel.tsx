@@ -9,14 +9,19 @@ import { Extrapolation, interpolate } from "react-native-reanimated";
 interface StepCarouselProps {
   recipeId: string;
   onOpenAddTimerDialog: () => void;
+  containerWidth?: number;
 }
 
-export default function StepCarousel({ recipeId, onOpenAddTimerDialog }: StepCarouselProps) {
+export default function StepCarousel({
+  recipeId,
+  onOpenAddTimerDialog,
+  containerWidth,
+}: StepCarouselProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { setCurrentStep, stepPages, carouselRef, progress, currentStep } = useRecipeSteps();
 
-  const PAGE_WIDTH = width;
+  const PAGE_WIDTH = containerWidth ?? width;
   const PAGE_HEIGHT = height - top - bottom;
 
   const animationStyle = useCallback(

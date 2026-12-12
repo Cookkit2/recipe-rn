@@ -5,6 +5,8 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { H1 } from "~/components/ui/typography";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
 import PantryHeaderActions from "./PantryHeaderActions";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { Platform } from "react-native";
 
 type PullSearch = ReturnType<typeof usePantryPullSearch>;
 
@@ -33,6 +35,12 @@ function HeaderFade({
 
 export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch }) {
   const router = useRouter();
+  const { isDualPane } = useFoldableLayout();
+  const actions = [
+    { label: "Search", icon: "magnifyingglass", onPress: () => pullSearch.open() },
+    { label: "Add ingredient", icon: "plus", onPress: () => router.push("/ingredient/create") },
+    { label: "Profile", icon: "person", onPress: () => router.push("/profile") },
+  ] as const;
   return (
     <>
       <Stack.Toolbar placement="left">
@@ -43,25 +51,42 @@ export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch })
         </Stack.Toolbar.View>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View hidesSharedBackground>
-          <HeaderFade pullSearch={pullSearch} testID="pantry-header-actions">
-            <PantryHeaderActions
+        {isDualPane && Platform.OS === "ios" ? (
+          actions.map((action) => (
+            <Stack.Toolbar.Button
+              key={action.label}
+              icon={action.icon}
+              accessibilityLabel={action.label}
               disabled={pullSearch.phase !== "closed"}
-              onSearch={() => {
+              onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                pullSearch.open();
+                action.onPress();
               }}
-              onAdd={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                router.push("/ingredient/create");
-              }}
-              onProfile={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                router.push("/profile");
-              }}
-            />
-          </HeaderFade>
-        </Stack.Toolbar.View>
+            >
+              {action.label}
+            </Stack.Toolbar.Button>
+          ))
+        ) : (
+          <Stack.Toolbar.View hidesSharedBackground>
+            <HeaderFade pullSearch={pullSearch} testID="pantry-header-actions">
+              <PantryHeaderActions
+                disabled={pullSearch.phase !== "closed"}
+                onSearch={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  pullSearch.open();
+                }}
+                onAdd={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  router.push("/ingredient/create");
+                }}
+                onProfile={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  router.push("/profile");
+                }}
+              />
+            </HeaderFade>
+          </Stack.Toolbar.View>
+        )}
       </Stack.Toolbar>
     </>
   );

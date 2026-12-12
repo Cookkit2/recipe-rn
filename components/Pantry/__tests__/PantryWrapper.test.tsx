@@ -1,5 +1,5 @@
 import React from "react";
-import { Dimensions, Pressable, StyleSheet } from "react-native";
+import { Dimensions, Pressable, StyleSheet, View } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import PantryWrapper from "../PantryWrapper";
 import { TEST_IDS } from "~/constants/test-ids";
@@ -88,6 +88,10 @@ jest.mock("react-native-reanimated", () => ({
 }));
 jest.mock("../RecipeButton", () => ({ __esModule: true, default: () => null }));
 jest.mock("../RecipeCategoryButtonGroup", () => ({ __esModule: true, default: () => null }));
+jest.mock("~/components/Shared/GeometryObserver", () => ({
+  __esModule: true,
+  default: (props: object) => <View {...props} testID="native-geometry" />,
+}));
 const mockRecipeList = jest.fn((_props: unknown) => null);
 jest.mock("../RecipeLists", () => ({
   __esModule: true,
@@ -224,4 +228,50 @@ it("warms feature modules after pantry cards are ready without mounting recipe q
   expect(mockSearchContent).not.toHaveBeenCalled();
   await screen.unmount();
   expect(mockCancelWarmup).toHaveBeenCalled();
+});
+
+it("shows Featured recipes only when expanded and keeps pantry state mounted across folding", async () => {
+  const dimensions = jest.spyOn(require("react-native"), "useWindowDimensions");
+  dimensions.mockReturnValue({ width: 669, height: 890, scale: 3, fontScale: 1 });
+  mockRecipeList.mockClear();
+  mockIngredientMount.mockClear();
+  pantry.isRecipeOpen = false;
+
+  const screen = await render(<PantryWrapper pullSearch={mockPullSearch as never} />);
+  expect(screen.getByText("Cook next")).toBeTruthy();
+  expect(screen.queryByText("Recipes")).toBeNull();
+  expect(mockRecipeList).toHaveBeenCalledWith({ active: true, presentation: "featured" });
+  expect(mockIngredientMount).toHaveBeenCalledTimes(1);
+
+  // Folding back to compact outer display keeps IngredientLists mounted without remounting
+  dimensions.mockReturnValue({ width: 466, height: 678, scale: 3, fontScale: 1 });
+  await screen.rerender(<PantryWrapper pullSearch={mockPullSearch as never} />);
+  expect(screen.queryByText("Cook next")).toBeNull();
+  expect(mockIngredientMount).toHaveBeenCalledTimes(1);
+  dimensions.mockRestore();
+});
+
+it("rearranges around a native fold change without a window resize", async () => {
+  const dimensions = jest.spyOn(require("react-native"), "useWindowDimensions");
+  dimensions.mockReturnValue({ width: 927, height: 716, scale: 3, fontScale: 1 });
+  pantry.isRecipeOpen = false;
+  const screen = await render(<PantryWrapper pullSearch={mockPullSearch as never} />);
+  await fireEvent(screen.getByTestId(TEST_IDS.home.screen), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 927, height: 716 } },
+  });
+  const geometry = {
+    width: 927,
+    height: 716,
+    insets: { top: 0, left: 0, right: 84, bottom: 34 },
+    regions: [{ kind: "division", isActive: true, x: 0, y: 350, width: 927, height: 32 }],
+  };
+  await fireEvent(screen.getByTestId("native-geometry"), "geometryChange", {
+    nativeEvent: geometry,
+  });
+  const pane = StyleSheet.flatten(screen.getByTestId(TEST_IDS.home.recipeSheet).props.style);
+  expect(pane.top).toBe(382);
+  expect(pane.width).toBe(843);
+  expect(pane.top + pane.height).toBe(682);
+  expect(screen.getByText("Cook next")).toBeTruthy();
+  dimensions.mockRestore();
 });

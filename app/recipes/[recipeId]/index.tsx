@@ -12,15 +12,7 @@ import {
 } from "react";
 import { PortalHost } from "@rn-primitives/portal";
 import { BlurTargetView } from "expo-blur";
-import {
-  View,
-  StyleSheet,
-  useWindowDimensions,
-  ScrollView,
-  Alert,
-  RefreshControl,
-  Platform,
-} from "react-native";
+import { View, StyleSheet, ScrollView, Alert, RefreshControl, Platform } from "react-native";
 import Animated, {
   Extrapolation,
   FadeIn,
@@ -71,12 +63,25 @@ import WriteTipModal from "~/components/Recipe/Details/WriteTipModal";
 import { useRecipeReviewsAndTips } from "~/hooks/useRecipeReviewsAndTips";
 import RecipeDetailsSkeleton from "~/components/Recipe/Details/RecipeDetailsSkeleton";
 import { cleanRecipeDescription } from "~/utils/recipe-description";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import FoldableLayoutView from "~/components/Shared/FoldableLayoutView";
+import { resolvePaneArrangement } from "~/hooks/foldable-geometry";
+import ExpandedRecipeLayout from "~/components/Recipe/Details/ExpandedRecipeLayout";
 
 const AnimatedH1 = Animated.createAnimatedComponent(H1);
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 const RecipeContentView = Platform.OS === "android" ? BlurTargetView : View;
 
 export default function RecipeDetails() {
+  return (
+    <FoldableLayoutView testID="recipe-detail-screen" className="flex-1 bg-background">
+      <RecipeDetailsScreen />
+    </FoldableLayoutView>
+  );
+}
+
+function RecipeDetailsScreen() {
   const { recipeId } = useLocalSearchParams<{ recipeId: string }>();
   const { data: recipe, isLoading, error, refetch, isRefetching } = useRecipe(recipeId);
 
@@ -140,7 +145,15 @@ function RecipeDetailsContent({
     ? ["#9CA3AF", "#D1D5DB", "#A1A1AA", "#E5E7EB", "#CBD5E1", "#94A3B8"]
     : ["#4B5563", "#6B7280", "#9CA3AF", "#374151", "#525966", "#78818F"];
 
-  const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { left, right } = insets;
+  const layout = useFoldableLayout();
+  const { heroMaxHeight, geometry } = layout;
+  const panes = resolvePaneArrangement(
+    geometry ?? { width: layout.width, height: layout.height, insets, regions: [] }
+  );
+  const isDualPane = layout.isDualPane && panes !== null;
+  const heroHeight = heroMaxHeight;
   const ingredientPortalHost = `recipe-ingredients-${recipeId}`;
   const ingredientBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [ingredientGalleryOpen, setIngredientGalleryOpen] = useState(false);
@@ -205,15 +218,15 @@ function RecipeDetailsContent({
         {
           translateY: interpolate(
             scrollOffset.value,
-            [-windowWidth, 0, windowWidth],
-            [windowWidth * 0.5, 0, -windowWidth * 0.25],
+            [-heroHeight, 0, heroHeight],
+            [heroHeight * 0.5, 0, -heroHeight * 0.25],
             Extrapolation.CLAMP
           ),
         },
         {
           scale: interpolate(
             scrollOffset.value,
-            [-windowWidth, 0, windowWidth],
+            [-heroHeight, 0, heroHeight],
             [2, 1, 1],
             Extrapolation.CLAMP
           ),
@@ -254,7 +267,7 @@ function RecipeDetailsContent({
   const opacityStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
       scrollOffset.value,
-      [0, windowWidth * 0.3, windowWidth * 0.7],
+      [0, heroHeight * 0.3, heroHeight * 0.7],
       [0, 0, 1],
       Extrapolation.CLAMP
     );
@@ -345,10 +358,10 @@ function RecipeDetailsContent({
   }, [recipe?.id, recipe?.servings, updateServings]);
 
   useEffect(() => {
-    setStatusBarStyle("light", true);
+    setStatusBarStyle(isDualPane ? "auto" : "light", true);
 
     return () => setStatusBarStyle("auto", true);
-  }, []);
+  }, [isDualPane]);
 
   const readyByLabel = useMemo(() => {
     if (!activeRecipe) return { label: "Ready by —", time: "" };
@@ -429,167 +442,257 @@ function RecipeDetailsContent({
     router,
   ]);
 
+  const actions = (
+    <BottomActionBar
+      placement={isDualPane ? "inline" : "floating"}
+      hidden={ingredientGalleryOpen}
+      recipe={displayedRecipe}
+      baseRecipeId={recipe.id}
+      tailoredRecipeId={tailoredRecipe?.id}
+      mode={mode}
+      hasTailored={!!tailoredRecipe}
+      canTailor={canTailor}
+      isTailoring={isTailoring}
+      onTailor={handleTailorRecipe}
+      onToggleMode={handleToggleMode}
+    />
+  );
+
   return (
     <RecipeContentView ref={ingredientBlurTarget} className="relative flex-1 bg-background">
-      {/* Background Parallax Header */}
-      <Animated.View
-        className="absolute top-0 left-0 right-0 bg-background"
-        style={[parallaxHeaderStyle, { height: windowWidth, zIndex: 0 }]}
-      >
-        <Link.AppleZoomTarget>
-          <AnimatedImage
-            source={{ uri: displayedRecipe.imageUrl }}
-            style={[styles.image, { height: windowWidth }]}
-            transition={{ duration: 100, skipOnCacheHit: "all" }}
-            collapsable={false}
-          />
-        </Link.AppleZoomTarget>
-        <Animated.View
-          style={[opacityStyle, styles.gradient, { height: windowWidth }]}
-          className="bg-background"
-        />
-      </Animated.View>
-
-      {/* Content */}
-      <Animated.ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        scrollEventThrottle={16}
-        contentContainerStyle={{ paddingTop: windowWidth }}
-        style={{ flex: 1 }}
-        refreshControl={
-          <RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#f97316" />
-        }
-      >
-        <Animated.View
-          className="flex-1 px-6 py-8 bg-background rounded-t-3xl -mt-8"
-          style={contentAnimatedStyle}
-        >
-          {/* Title */}
-          <AnimatedH1
-            entering={FadeIn}
-            className="font-bowlby-one py-2 text-center tracking-tighter"
-          >
-            {displayedRecipe.title}
-          </AnimatedH1>
-
-          {mode === "tailored" && (
-            <View className="items-center mb-2">
-              <View className="px-3 py-1 rounded-full bg-primary/10 border border-primary/30">
+      {isDualPane && panes ? (
+        <ExpandedRecipeLayout
+          recipe={displayedRecipe}
+          panes={panes}
+          scrollRef={scrollRef}
+          refreshControl={
+            <RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#f97316" />
+          }
+          badge={
+            mode === "tailored" ? (
+              <View className="mt-3 self-start px-3 py-1 rounded-full bg-primary/10 border border-primary/30">
                 <P className="text-primary font-urbanist-semibold">Tailored</P>
               </View>
-            </View>
-          )}
+            ) : undefined
+          }
+          actions={Platform.OS === "ios" ? undefined : actions}
+        >
+          <Animated.View style={contentAnimatedStyle}>
+            <RecipeMeta
+              totalMinutes={totalMinutes}
+              readyByLabel={readyByLabel}
+              difficultyStars={displayedRecipe.difficultyStars ?? 0}
+            />
+            <RecipeServing />
+            {displayedDescription && (
+              <P className="mt-6 font-urbanist-regular text-foreground/60">
+                {displayedDescription}
+              </P>
+            )}
+            <Separator className="my-6" />
+            <IngredientVisualPreview
+              ingredientPreviewData={ingredientPreviewData}
+              missingIngredientPalette={missingIngredientPalette}
+              ingredients={scaledIngredients}
+              findMatch={findMatch}
+              blurTarget={Platform.OS === "android" ? ingredientBlurTarget : undefined}
+              scrollOffset={scrollOffset}
+              portalHostName={ingredientPortalHost}
+              coordinateSpaceRef={ingredientBlurTarget}
+              onOpenChange={setIngredientGalleryOpen}
+            />
 
-          {/* Meta */}
-          <RecipeMeta
-            totalMinutes={totalMinutes}
-            readyByLabel={readyByLabel}
-            difficultyStars={displayedRecipe.difficultyStars ?? 0}
-          />
+            <MissingIngredients
+              memoizedMissingIngredients={memoizedMissingIngredients}
+              isInPlan={!!isInPlan}
+              isAddingToPlan={addToMealPlan.isPending}
+              onAddToPlan={handleAddMissingToGrocery}
+            />
 
-          <RecipeServing />
+            {reviewsEnabled && (
+              <>
+                <Separator className="my-6" />
+                <RatingSummary
+                  summary={reviewSummary}
+                  userHasReview={!!userReview}
+                  onWriteReview={handleOpenWriteReview}
+                  isLoading={false}
+                />
 
-          {/* User's Choice badge */}
-          {/* <UserChoice /> */}
+                <ReviewsList
+                  reviews={allReviews}
+                  hasMore={hasMoreReviews ?? false}
+                  isLoading={false}
+                  isFetchingNextPage={isFetchingMoreReviews}
+                  sort={reviewSort}
+                  onSortChange={setReviewSort}
+                  onLoadMore={() => fetchMoreReviews()}
+                  currentUserId={null}
+                  onEditReview={handleEditReview}
+                  onDeleteReview={handleDeleteReview}
+                  onToggleHelpful={handleToggleReviewHelpful}
+                  onPhotoPress={() => {}}
+                />
 
-          <Separator className="my-8" />
-
-          {/* Ingredient use summary */}
-          {/* <IngredientList
-            scaledIngredients={scaledIngredients}
-            isScaled={isScaled}
-            servings={servings}
-            findMatch={findMatch}
-          /> */}
-
-          {/* Ingredient visual preview */}
-          <IngredientVisualPreview
-            ingredientPreviewData={ingredientPreviewData}
-            missingIngredientPalette={missingIngredientPalette}
-            ingredients={scaledIngredients}
-            findMatch={findMatch}
-            blurTarget={Platform.OS === "android" ? ingredientBlurTarget : undefined}
-            scrollOffset={scrollOffset}
-            portalHostName={ingredientPortalHost}
-            coordinateSpaceRef={ingredientBlurTarget}
-            onOpenChange={setIngredientGalleryOpen}
-          />
-
-          {/* Missing Ingredients */}
-          <MissingIngredients
-            memoizedMissingIngredients={memoizedMissingIngredients}
-            isInPlan={!!isInPlan}
-            isAddingToPlan={addToMealPlan.isPending}
-            onAddToPlan={handleAddMissingToGrocery}
-          />
-
-          <Separator className="my-8" />
-          {/* Description */}
-          {displayedDescription && (
-            <P className="font-urbanist-regular text-foreground/60">{displayedDescription}</P>
-          )}
-
-          {/* <Separator className="my-8" /> */}
-
-          {/* <RecipeNutrition recipe={recipe} /> */}
-
-          {/* ─── Reviews & Ratings ─────────────────────────────────── */}
-          {reviewsEnabled && (
-            <>
-              <RatingSummary
-                summary={reviewSummary}
-                userHasReview={!!userReview}
-                onWriteReview={handleOpenWriteReview}
-                isLoading={false}
+                <TipsList
+                  tips={tips}
+                  isLoading={false}
+                  currentUserId={null}
+                  onAddTip={handleAddTip}
+                  onEditTip={handleEditTip}
+                  onDeleteTip={handleDeleteTip}
+                  onToggleTipHelpful={handleToggleTipHelpful}
+                />
+              </>
+            )}
+          </Animated.View>
+        </ExpandedRecipeLayout>
+      ) : (
+        <>
+          {/* Background Parallax Header */}
+          <Animated.View
+            className="absolute top-0 left-0 right-0 bg-background"
+            style={[parallaxHeaderStyle, { height: heroHeight, zIndex: 0 }]}
+          >
+            <Link.AppleZoomTarget>
+              <AnimatedImage
+                source={{ uri: displayedRecipe.imageUrl }}
+                style={[styles.image, { height: heroHeight }]}
+                transition={{ duration: 100, skipOnCacheHit: "all" }}
+                collapsable={false}
               />
+            </Link.AppleZoomTarget>
+            <Animated.View
+              style={[opacityStyle, styles.gradient, { height: heroHeight }]}
+              className="bg-background"
+            />
+          </Animated.View>
 
-              <ReviewsList
-                reviews={allReviews}
-                hasMore={hasMoreReviews ?? false}
-                isLoading={false}
-                isFetchingNextPage={isFetchingMoreReviews}
-                sort={reviewSort}
-                onSortChange={setReviewSort}
-                onLoadMore={() => fetchMoreReviews()}
-                currentUserId={null}
-                onEditReview={handleEditReview}
-                onDeleteReview={handleDeleteReview}
-                onToggleHelpful={handleToggleReviewHelpful}
-                onPhotoPress={() => {}}
-              />
+          {/* Content */}
+          <Animated.ScrollView
+            ref={scrollRef}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            contentContainerStyle={{ paddingTop: heroHeight }}
+            style={{ flex: 1 }}
+            refreshControl={
+              <RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#f97316" />
+            }
+          >
+            <Animated.View
+              className="flex-1 px-6 py-8 bg-background rounded-t-3xl -mt-8"
+              style={[
+                contentAnimatedStyle,
+                {
+                  paddingLeft: 24 + left,
+                  paddingRight: 24 + right,
+                },
+              ]}
+            >
+              <>
+                {/* Title */}
+                <AnimatedH1
+                  entering={FadeIn}
+                  className="font-bowlby-one py-2 text-center tracking-tighter"
+                >
+                  {displayedRecipe.title}
+                </AnimatedH1>
 
-              <TipsList
-                tips={tips}
-                isLoading={false}
-                currentUserId={null}
-                onAddTip={handleAddTip}
-                onEditTip={handleEditTip}
-                onDeleteTip={handleDeleteTip}
-                onToggleTipHelpful={handleToggleTipHelpful}
-              />
-            </>
-          )}
+                {mode === "tailored" && (
+                  <View className="items-center mb-2">
+                    <View className="px-3 py-1 rounded-full bg-primary/10 border border-primary/30">
+                      <P className="text-primary font-urbanist-semibold">Tailored</P>
+                    </View>
+                  </View>
+                )}
 
-          <View className="h-32" />
-        </Animated.View>
-      </Animated.ScrollView>
+                {/* Meta */}
+                <RecipeMeta
+                  totalMinutes={totalMinutes}
+                  readyByLabel={readyByLabel}
+                  difficultyStars={displayedRecipe.difficultyStars ?? 0}
+                />
+
+                <RecipeServing />
+
+                <Separator className="my-8" />
+
+                {/* Ingredient visual preview */}
+                <IngredientVisualPreview
+                  ingredientPreviewData={ingredientPreviewData}
+                  missingIngredientPalette={missingIngredientPalette}
+                  ingredients={scaledIngredients}
+                  findMatch={findMatch}
+                  blurTarget={Platform.OS === "android" ? ingredientBlurTarget : undefined}
+                  scrollOffset={scrollOffset}
+                  portalHostName={ingredientPortalHost}
+                  coordinateSpaceRef={ingredientBlurTarget}
+                  onOpenChange={setIngredientGalleryOpen}
+                />
+
+                {/* Missing Ingredients */}
+                <MissingIngredients
+                  memoizedMissingIngredients={memoizedMissingIngredients}
+                  isInPlan={!!isInPlan}
+                  isAddingToPlan={addToMealPlan.isPending}
+                  onAddToPlan={handleAddMissingToGrocery}
+                />
+
+                <Separator className="my-8" />
+                {/* Description */}
+                {displayedDescription && (
+                  <P className="font-urbanist-regular text-foreground/60">{displayedDescription}</P>
+                )}
+
+                {/* ─── Reviews & Ratings ─────────────────────────────────── */}
+                {reviewsEnabled && (
+                  <>
+                    <RatingSummary
+                      summary={reviewSummary}
+                      userHasReview={!!userReview}
+                      onWriteReview={handleOpenWriteReview}
+                      isLoading={false}
+                    />
+
+                    <ReviewsList
+                      reviews={allReviews}
+                      hasMore={hasMoreReviews ?? false}
+                      isLoading={false}
+                      isFetchingNextPage={isFetchingMoreReviews}
+                      sort={reviewSort}
+                      onSortChange={setReviewSort}
+                      onLoadMore={() => fetchMoreReviews()}
+                      currentUserId={null}
+                      onEditReview={handleEditReview}
+                      onDeleteReview={handleDeleteReview}
+                      onToggleHelpful={handleToggleReviewHelpful}
+                      onPhotoPress={() => {}}
+                    />
+
+                    <TipsList
+                      tips={tips}
+                      isLoading={false}
+                      currentUserId={null}
+                      onAddTip={handleAddTip}
+                      onEditTip={handleEditTip}
+                      onDeleteTip={handleDeleteTip}
+                      onToggleTipHelpful={handleToggleTipHelpful}
+                    />
+                  </>
+                )}
+              </>
+
+              <View className="h-32" />
+            </Animated.View>
+          </Animated.ScrollView>
+        </>
+      )}
 
       {/* Overlayed title bar - Rendered last to ensure z-index on top */}
-      <TopBar scrollOffset={scrollOffset} title={displayedRecipe.title} />
+      {!isDualPane && <TopBar scrollOffset={scrollOffset} title={displayedRecipe.title} />}
 
       {/* Bottom action bar */}
-      <BottomActionBar
-        recipe={displayedRecipe}
-        baseRecipeId={recipe.id}
-        tailoredRecipeId={tailoredRecipe?.id}
-        mode={mode}
-        hasTailored={!!tailoredRecipe}
-        canTailor={canTailor}
-        isTailoring={isTailoring}
-        onTailor={handleTailorRecipe}
-        onToggleMode={handleToggleMode}
-      />
+      {(Platform.OS === "ios" || !isDualPane) && actions}
 
       <PortalHost name={ingredientPortalHost} />
 

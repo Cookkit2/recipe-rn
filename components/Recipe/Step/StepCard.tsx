@@ -18,6 +18,7 @@ import { useRecipeSteps } from "~/store/RecipeStepsContext";
 import StepContent from "./StepContent";
 import CongratulationsContent from "./CongratulationsContent";
 import { CURVES } from "~/constants/curves";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const StepCard: React.FC<{
   index: number;
@@ -25,6 +26,7 @@ const StepCard: React.FC<{
   animationValue: SharedValue<number>;
 }> = ({ data, animationValue, index }) => {
   const { stepPages } = useRecipeSteps();
+  const { isShortViewport, isDualPane } = useFoldableLayout();
   const leftLength = stepPages.length - 1;
 
   // Falling animation values
@@ -123,8 +125,14 @@ const StepCard: React.FC<{
     }
   }
 
+  const cardPaddingClass = isShortViewport
+    ? "flex-1 px-5 py-6"
+    : isDualPane
+      ? "flex-1 px-6 py-8"
+      : "flex-1 px-8 py-16";
+
   return (
-    <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} className="flex-1 px-8 py-16">
+    <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} className={cardPaddingClass}>
       <Animated.View
         className="flex-1 bg-muted rounded-3xl border-continuous shadow-xl"
         style={[cardStyle]}

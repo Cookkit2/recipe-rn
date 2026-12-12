@@ -10,9 +10,13 @@ import { dummyPantryItems } from "~/data/dummy/dummy-data";
 import OutlinedImage from "~/components/ui/outlined-image";
 import RotationCard from "~/components/Shared/RotationCard";
 import { SEED_INDEX_MULTIPLIER, SEED_TOTAL_MULTIPLIER } from "~/constants/seeds";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const StepContent: React.FC<{ step: RecipeStep; totalSteps: number }> = ({ step, totalSteps }) => {
   const colors = useColors();
+  const { isShortViewport } = useFoldableLayout();
+  const badgeSize = isShortViewport ? 56 : 80;
+  const badgeTextClass = isShortViewport ? "text-xl leading-[2]" : "text-3xl leading-[2]";
 
   const gradientCoords = React.useMemo(
     () => angleToCoordinates(stableGradientAngle(step.step, totalSteps)),
@@ -57,9 +61,9 @@ const StepContent: React.FC<{ step: RecipeStep; totalSteps: number }> = ({ step,
             <ShapeContainer
               index={step.step % 21}
               text={step.step.toString()}
-              width={80}
-              height={80}
-              textClassname="text-3xl leading-[2]"
+              width={badgeSize}
+              height={badgeSize}
+              textClassname={badgeTextClass}
               color={colors.primary}
             />
           </View>
@@ -67,9 +71,9 @@ const StepContent: React.FC<{ step: RecipeStep; totalSteps: number }> = ({ step,
             <ShapeContainer
               index={step.step % 21}
               text={step.step.toString()}
-              width={80}
-              height={80}
-              textClassname="text-3xl leading-[2]"
+              width={badgeSize}
+              height={badgeSize}
+              textClassname={badgeTextClass}
               color={colors.primary}
             />
           </View>

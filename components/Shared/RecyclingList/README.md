@@ -10,6 +10,8 @@ Pass data and a stable item key. The adapter groups grid items into rows before 
 
 Keep the native scroll viewport bounded. Do not put this component inside another scrolling container. Summaries, empty states and footers belong in `header`, `empty` and `footer`. The bounded four-card Cook Now section is a regular grid in the recipe list's header.
 
+The native recycler mounts after its wrapper measures a positive usable width and height. Hidden or collapsed panes do not initialize native row measurements, and split panes use their measured width rather than the full window width.
+
 Use `onVisibleRangeChange` for pagination and image prefetch. Its indices refer to the original items, including in multi-column grids. `onScrolledChange` is only a decoration threshold (10 points), not a continuous offset API. Continuous geometry observation is available on iOS 18+; card-position binding works on iOS 17+.
 
 Horizontal lists require an explicit viewport height and `itemSize`. `itemSpacing` is separate from card width. `snapToItems` uses SwiftUI scroll targets and Android Compose snapping.

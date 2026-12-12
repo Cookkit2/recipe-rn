@@ -1,4 +1,4 @@
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SharedValue } from "react-native-reanimated";
 import Animated, {
@@ -12,6 +12,7 @@ import { CURVES } from "~/constants/curves";
 import { setStatusBarStyle } from "expo-status-bar";
 import { scheduleOnRN } from "react-native-worklets";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 const AnimatedH4 = Animated.createAnimatedComponent(H4);
@@ -23,8 +24,8 @@ export default function TopBar({
   scrollOffset: SharedValue<number>;
   title: string;
 }) {
-  const { width } = useWindowDimensions();
-  const { top } = useSafeAreaInsets();
+  const { heroMaxHeight } = useFoldableLayout();
+  const { top, left, right } = useSafeAreaInsets();
   const colors = useColors();
 
   // Function to update status bar style (needs to run on JS thread)
@@ -36,16 +37,16 @@ export default function TopBar({
   useAnimatedReaction(
     () => scrollOffset.value,
     (currentValue) => {
-      const shouldUseDarkStyle = currentValue < width * 0.8;
+      const shouldUseDarkStyle = currentValue < heroMaxHeight * 0.8;
       scheduleOnRN(updateStatusBarStyle, shouldUseDarkStyle);
     },
-    [scrollOffset]
+    [scrollOffset, heroMaxHeight]
   );
 
   // Animated styles for the title
   const titleAnimatedStyle = useAnimatedStyle(() => {
     // Animate translateY and opacity based on scroll threshold
-    const isVisible = scrollOffset.value > width * 0.9;
+    const isVisible = scrollOffset.value > heroMaxHeight * 0.9;
 
     const translateY = withTiming(isVisible ? 0 : 5, CURVES["expressive.fast.spatial"]);
 
@@ -55,7 +56,7 @@ export default function TopBar({
   });
 
   const backgroundOpacityStyle = useAnimatedStyle(() => {
-    const isVisible = scrollOffset.value > width * 0.7;
+    const isVisible = scrollOffset.value > heroMaxHeight * 0.7;
 
     const opacity = withTiming(isVisible ? 1 : 0, CURVES["expressive.fast.effects"]);
 
@@ -64,8 +65,14 @@ export default function TopBar({
 
   return (
     <Animated.View
-      className="absolute top-0 left-0 right-0 flex-row items-center justify-center pl-16 pr-32 py-2 z-1"
-      style={[{ paddingTop: top + 8 }]}
+      className="absolute top-0 left-0 right-0 flex-row items-center justify-center py-2 z-1"
+      style={[
+        {
+          paddingTop: top + 8,
+          paddingLeft: 64 + left,
+          paddingRight: 128 + right,
+        },
+      ]}
       pointerEvents="box-none"
     >
       <AnimatedLinearGradient

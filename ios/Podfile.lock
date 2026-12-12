@@ -1,6 +1,8 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
+  - CookkitLayout (1.0.0):
+    - ExpoModulesCore
   - CookkitVideo (1.0.0):
     - ExpoModulesCore
   - DoubleConversion (1.1.6):
@@ -2638,6 +2640,7 @@ PODS:
 
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
+  - CookkitLayout (from `../modules/cookkit-layout/ios`)
   - CookkitVideo (from `../modules/cookkit-video/ios`)
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - EASClient (from `../node_modules/expo-eas-client/ios`)
@@ -2812,6 +2815,8 @@ SPEC REPOS:
 EXTERNAL SOURCES:
   boost:
     :path: build/rndeps-facades/boost
+  CookkitLayout:
+    :path: "../modules/cookkit-layout/ios"
   CookkitVideo:
     :path: "../modules/cookkit-video/ios"
   DoubleConversion:
@@ -3116,6 +3121,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 2a9d6e1d9873337543f08d9dbc007b288f4e113b
+  CookkitLayout: 93b6936cac9be7185ebed520ba9e01360f079d8a
   CookkitVideo: b58aff1f89090778d035170f58b3e6b688ae1982
   DoubleConversion: e85e4faac763226bfd1cc4c6a98d8355149b27a5
   EASClient: 6fcbaa6430883fd0fbda39928cd994d4116bfd50

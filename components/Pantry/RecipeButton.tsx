@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "~/components/ui/button";
 import { ChefHatIcon } from "lucide-uniwind";
@@ -8,10 +8,11 @@ import { CURVES } from "~/constants/curves";
 import { usePantryStore } from "~/store/PantryContext";
 import { storage } from "~/data";
 import { PREFERENCE_COMPLETED_KEY } from "~/constants/storage-keys";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
+import CookAction from "~/components/Shared/CookAction";
 
-export default function RecipeButton() {
+export default function RecipeButton({ hidden = false }: { hidden?: boolean }) {
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
   const { isRecipeOpen, updateRecipeOpen } = usePantryStore();
@@ -34,6 +35,21 @@ export default function RecipeButton() {
     }
     updateRecipeOpen(!isRecipeOpen);
   };
+
+  if (Platform.OS === "ios") {
+    if (hidden || isRecipeOpen) return null;
+    return (
+      <Stack.Toolbar placement="bottom">
+        <Stack.Toolbar.Spacer />
+        <CookAction
+          label="Let's Cook"
+          accessibilityLabel="Let's Cook"
+          onPress={onRecipeButtonPress}
+        />
+        <Stack.Toolbar.Spacer />
+      </Stack.Toolbar>
+    );
+  }
 
   return (
     <Animated.View

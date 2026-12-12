@@ -1,6 +1,6 @@
 import RecipeItemCard from "./RecipeItemCard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator, type LayoutChangeEvent } from "react-native";
 import { useRecipeStore } from "~/store/RecipeContext";
 import { H4, P } from "~/components/ui/typography";
 import { CURVES } from "~/constants/curves";
@@ -21,15 +21,37 @@ import {
 import { useImagePreloader } from "~/hooks/useImagePreloader";
 import ExpiringRecipesSection from "./ExpiringRecipesSection";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
-const NUM_COLUMNS = 2;
 const PRELOAD_WINDOW_SIZE = 6;
 const SCROLL_PREFETCH_THROTTLE_MS = 200;
 const INITIAL_RECIPE_LIMIT = 30;
 const LOAD_MORE_THRESHOLD = 10; // Load more when 10 items from bottom
 
-export default function RecipeLists({ active = true }: { active?: boolean }) {
+export default function RecipeLists({
+  active = true,
+  presentation = "grid",
+}: {
+  active?: boolean;
+  presentation?: "grid" | "featured";
+}) {
   const { bottom } = useSafeAreaInsets();
+  const { isDualPane, gridColumns, dualPaneGridColumns } = useFoldableLayout();
+  const featured = presentation === "featured";
+  const [featuredViewport, setFeaturedViewport] = useState({ width: 0, height: 0 });
+  const measureFeaturedViewport = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setFeaturedViewport((previous) =>
+      previous.width === width && previous.height === height ? previous : { width, height }
+    );
+  }, []);
+  // On a tabletop fold the list is wide but short. Keep its featured title
+  // visible instead of sizing the image from width alone.
+  const featuredImageHeight =
+    featuredViewport.width > 0 && featuredViewport.height > 0
+      ? Math.min((featuredViewport.width - 48) / 1.6, Math.max(100, featuredViewport.height * 0.5))
+      : undefined;
+  const numColumns = featured ? 2 : isDualPane ? dualPaneGridColumns : gridColumns;
   const { selectedRecipeTags } = useRecipeStore();
   const scrollY = useSharedValue(0);
   const { prefetch } = useImagePreloader({ priority: "low", delay: 50, enabled: active });
@@ -125,7 +147,12 @@ export default function RecipeLists({ active = true }: { active?: boolean }) {
     opacity: withTiming(scrollY.value > 10 ? 1 : 0, CURVES["expressive.fast.effects"]),
   }));
 
-  const listData = isLoading || error ? [] : displayedRecipes;
+  const listData: RecipeWithCompletion[] = isLoading || error ? [] : displayedRecipes;
+  const featuredRecipe = featured ? listData[0] : undefined;
+  const gridData = useMemo(
+    () => (featuredRecipe ? listData.slice(1) : listData),
+    [featuredRecipe, listData]
+  );
   const hasMoreToLoad = displayLimit < recipes.length;
 
   // Preload first screen of recipe images when list data is available
@@ -170,12 +197,12 @@ export default function RecipeLists({ active = true }: { active?: boolean }) {
 
   const handleVisibleRange = useCallback(
     ({ first, last }: VisibleRange) => {
-      scheduleScrollPrefetch(first, listData);
-      if (last >= listData.length - LOAD_MORE_THRESHOLD && hasMoreToLoad) {
+      scheduleScrollPrefetch(first, gridData);
+      if (last >= gridData.length - LOAD_MORE_THRESHOLD && hasMoreToLoad) {
         loadMore();
       }
     },
-    [listData, scheduleScrollPrefetch, hasMoreToLoad, loadMore, recipes.length, displayLimit]
+    [gridData, scheduleScrollPrefetch, hasMoreToLoad, loadMore]
   );
 
   const emptyState = () => {
@@ -223,9 +250,10 @@ export default function RecipeLists({ active = true }: { active?: boolean }) {
         recipe={item.recipe}
         completionPercentage={item.completionPercentage}
         matchCategory={item.matchCategory}
+        presentation={featured ? "compact" : "standard"}
       />
     ),
-    []
+    [featured]
   );
 
   const ITEM_HEIGHT = 270;
@@ -253,19 +281,49 @@ export default function RecipeLists({ active = true }: { active?: boolean }) {
     <>
       <Animated.View
         testID="recipe-scroll-separator"
-        className="bg-border/50 w-full h-px rounded-full self-center mt-4 z-2"
+        className={
+          isDualPane
+            ? "bg-border/50 w-full h-px rounded-full self-center z-2"
+            : "bg-border/50 w-full h-px rounded-full self-center mt-4 z-2"
+        }
         style={separatorStyle}
       />
-      <View testID="recipe-list-frame" className="flex-1">
+      <View
+        testID="recipe-list-frame"
+        className="flex-1"
+        onLayout={featured ? measureFeaturedViewport : undefined}
+      >
         <RecyclingList
           testID="recipes"
           keyExtractor={(item) => item.recipe.id.toString()}
-          numColumns={NUM_COLUMNS}
-          contentPadding={{ left: 12, right: 12, top: 8, bottom: bottom + 16 }}
-          data={listData}
+          numColumns={numColumns}
+          contentPadding={{
+            left: 12,
+            right: 12,
+            top: isDualPane ? 0 : 8,
+            bottom: featured ? 16 : bottom + 16,
+          }}
+          data={gridData}
           renderItem={renderRecipeItem}
-          header={<ExpiringRecipesSection active={active} />}
-          empty={emptyState()}
+          header={
+            featured ? (
+              <>
+                {featuredRecipe && (
+                  <RecipeItemCard
+                    recipe={featuredRecipe.recipe}
+                    completionPercentage={featuredRecipe.completionPercentage}
+                    matchCategory={featuredRecipe.matchCategory}
+                    presentation="featured"
+                    featuredImageHeight={featuredImageHeight}
+                  />
+                )}
+                <ExpiringRecipesSection active={active} />
+              </>
+            ) : (
+              <ExpiringRecipesSection active={active} />
+            )
+          }
+          empty={featuredRecipe ? null : emptyState()}
           footer={<ListFooter />}
           estimatedItemSize={ITEM_HEIGHT}
           onScrolledChange={handleScroll}

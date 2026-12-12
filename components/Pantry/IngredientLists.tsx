@@ -11,6 +11,7 @@ import IngredientCategoryButtonGroup from "./IngredientCategoryButtonGroup";
 import { TEST_IDS } from "~/constants/test-ids";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function IngredientLists({
   pullSearch,
@@ -20,6 +21,8 @@ export default function IngredientLists({
   onReady?: () => void;
 }) {
   const { bottom } = useSafeAreaInsets();
+  const { isDualPane, gridColumns, dualPaneGridColumns } = useFoldableLayout();
+  const numColumns = isDualPane ? dualPaneGridColumns : gridColumns;
   const { selectedItemType, ingredientScrollRef, isRecipeOpen } = usePantryStore();
   const { gesture, onScroll } = pullSearch;
   const { data, isLoading, isFetched, error } = usePantryCardsByType(selectedItemType);
@@ -28,7 +31,10 @@ export default function IngredientLists({
   }, [isFetched, onReady]);
   const items = data ?? [];
   const ingredientListStyle = useAnimatedStyle(() => ({
-    paddingHorizontal: withTiming(isRecipeOpen ? 4 : 12, CURVES["expressive.default.spatial"]),
+    paddingHorizontal: withTiming(
+      !isDualPane && isRecipeOpen ? 4 : 12,
+      CURVES["expressive.default.spatial"]
+    ),
   }));
 
   const emptyState = () => {
@@ -54,7 +60,7 @@ export default function IngredientLists({
     }
 
     return (
-      <View className="py-16 items-center justify-center">
+      <View className="flex-1 py-16 items-center justify-center">
         <H4 className="text-muted-foreground text-center font-urbanist-semibold">
           Your {selectedItemType === "all" ? "pantry" : selectedItemType} is empty
         </H4>
@@ -69,12 +75,16 @@ export default function IngredientLists({
   return (
     <GestureDetector gesture={gesture}>
       <Animated.FlatList
+        key={`pantry-grid-${numColumns}`}
         testID={TEST_IDS.home.pantryList}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior={isDualPane ? "never" : "automatic"}
         ref={ingredientScrollRef}
         keyExtractor={(item) => item.id.toString()}
-        numColumns={2}
-        contentContainerStyle={{ paddingBottom: 100 + bottom }}
+        numColumns={numColumns}
+        contentContainerStyle={{
+          paddingBottom: isDualPane ? 24 : 100 + bottom,
+          flexGrow: items.length === 0 ? 1 : undefined,
+        }}
         showsVerticalScrollIndicator={false}
         data={items}
         style={ingredientListStyle}
@@ -86,7 +96,7 @@ export default function IngredientLists({
           </View>
         }
         renderItem={({ item, index }) => (
-          <IngredientItemCard key={item.id} item={item} index={index} />
+          <IngredientItemCard key={item.id} item={item} index={index} numColumns={numColumns} />
         )}
         ListEmptyComponent={emptyState}
         scrollEventThrottle={16}

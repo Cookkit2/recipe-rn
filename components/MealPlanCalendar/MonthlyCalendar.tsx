@@ -8,6 +8,7 @@ import type { MealSlot } from "~/types/MealPlan";
 import DayColumn from "./DayColumn";
 import MealPlanDropZone from "./MealPlanDropZone";
 import { useMealDragAutoScroll } from "./useMealDragAutoScroll";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 interface Props {
   onMealSlotPress: (date: Date, slot: MealSlot) => void;
@@ -16,19 +17,15 @@ interface Props {
 
 export default function MonthlyCalendar(props: Props) {
   const { selectedDate, selectDate, dragState } = useMealPlanCalendar();
+  const { isDualPane, hingeGutter } = useFoldableLayout();
   const autoScroll = useMealDragAutoScroll();
   const dates = useMemo(() => monthGridDates(selectedDate), [selectedDate]);
   const { data: plans = [], isLoading, error } = useCalendarMealPlans(dates[0]!, dates.at(-1)!);
   const days = useMemo(() => groupMealsByDay(dates, plans), [dates, plans]);
   const selectedDay = days.find((day) => localDateKey(day.date) === localDateKey(selectedDate));
 
-  return (
-    <ScrollView
-      {...autoScroll}
-      className="flex-1 bg-background"
-      contentContainerStyle={{ paddingBottom: 32 }}
-      scrollEnabled={!dragState.isDragging}
-    >
+  const monthGrid = (
+    <>
       <View className="flex-row px-3">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name) => (
           <P key={name} className="flex-1 text-center text-xs text-muted-foreground py-2">
@@ -72,23 +69,52 @@ export default function MonthlyCalendar(props: Props) {
           );
         })}
       </View>
-      {isLoading ? (
-        <ActivityIndicator className="my-4" />
-      ) : error ? (
-        <P className="px-5 py-3 text-destructive">Couldn't load meals. Try again.</P>
-      ) : (
-        selectedDay && (
-          <View className="mx-5 mt-4">
-            <P className="font-urbanist-semibold mb-3">
-              {selectedDate.toLocaleDateString(undefined, {
-                weekday: "long",
-                month: "short",
-                day: "numeric",
-              })}
-            </P>
-            <DayColumn dayMealPlan={selectedDay} {...props} />
+    </>
+  );
+
+  const selectedDayDetails = isLoading ? (
+    <ActivityIndicator className="my-4" />
+  ) : error ? (
+    <P className="px-5 py-3 text-destructive">Couldn't load meals. Try again.</P>
+  ) : (
+    selectedDay && (
+      <View className="mx-5 mt-4">
+        <P className="font-urbanist-semibold mb-3">
+          {selectedDate.toLocaleDateString(undefined, {
+            weekday: "long",
+            month: "short",
+            day: "numeric",
+          })}
+        </P>
+        <DayColumn dayMealPlan={selectedDay} {...props} />
+      </View>
+    )
+  );
+
+  return (
+    <ScrollView
+      {...autoScroll}
+      className="flex-1 bg-background"
+      contentContainerStyle={{ paddingBottom: 32 }}
+      scrollEnabled={!dragState.isDragging}
+    >
+      {isDualPane ? (
+        <View className="flex-row">
+          <View className="flex-1">{monthGrid}</View>
+          <View
+            style={{ width: hingeGutter }}
+            className="items-center justify-center"
+            pointerEvents="none"
+          >
+            <View className="w-[1px] h-full bg-border/50" />
           </View>
-        )
+          <View className="flex-1">{selectedDayDetails}</View>
+        </View>
+      ) : (
+        <>
+          {monthGrid}
+          {selectedDayDetails}
+        </>
       )}
     </ScrollView>
   );

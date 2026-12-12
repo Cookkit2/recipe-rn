@@ -57,7 +57,8 @@ function WasteChart({
   groupBy = "day",
 }: WasteChartProps) {
   const { width } = useWindowDimensions();
-  const chartWidth = Math.max(100, width - 48);
+  const [measuredWidth, setMeasuredWidth] = React.useState<number | null>(null);
+  const chartWidth = Math.max(100, measuredWidth ?? width - 48);
   const formatDateLabel = (timestamp: number) => {
     const date = new Date(timestamp);
     if (groupBy === "month") {
@@ -258,7 +259,14 @@ function WasteChart({
 
   return (
     <ChartCard title={title} description={description} className={className}>
-      {renderChart()}
+      <View
+        onLayout={(event) => {
+          const layoutWidth = Math.floor(event.nativeEvent.layout.width);
+          if (layoutWidth > 0) setMeasuredWidth(layoutWidth);
+        }}
+      >
+        {renderChart()}
+      </View>
     </ChartCard>
   );
 }

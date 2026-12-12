@@ -34,6 +34,7 @@ import { Separator } from "~/components/ui/separator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextShimmer from "~/components/ui/TextShimmer";
 import { useSelectionHaptic } from "~/hooks/useSelectionHaptic";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 interface AddToPlanModalProps {
   /**
@@ -58,6 +59,7 @@ const MEAL_SLOT_OPTIONS: GroupButton<MealSlot>[] = [
 export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
+  const { isDualPane } = useFoldableLayout();
   const { data: recipe } = useRecipe(recipeId);
   const addToMealPlan = useAddToMealPlan();
 
@@ -194,79 +196,81 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Servings</H4>
-            </View>
-            <View className="flex-row items-center justify-center gap-4 mt-4">
-              <Button
-                size="icon"
-                variant="ghost"
-                className="rounded-full"
-                enableDebounce={false}
-                disabled={servings <= 1}
-                onPress={() => servings > 1 && setServings(servings - 1)}
-                accessibilityLabel="Decrease servings"
-              >
-                <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
-              </Button>
-              <Separator orientation="vertical" />
-              <View className="flex-row gap-1">
-                <SlidingNumber value={servings} />
-                <P className="font-urbanist-semibold text-foreground/80 pt-1">servings</P>
+        <View className="w-full max-w-xl self-center">
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Servings</H4>
               </View>
-              <Separator orientation="vertical" />
-              <Button
-                size="icon"
-                variant="ghost"
-                className="rounded-full"
-                enableDebounce={false}
-                onPress={() => setServings(servings + 1)}
-                accessibilityLabel="Increase servings"
-              >
-                <PlusIcon className="text-foreground" size={20} strokeWidth={2.618} />
-              </Button>
-            </View>
-          </CardContent>
-        </Card>
-        {/* Date Selection */}
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Select Date</H4>
-            </View>
-            <Pressable
-              onPress={() => setShowDatePicker(true)}
-              className="w-full"
-              accessibilityRole="button"
-              accessibilityLabel="Open date picker"
-              accessibilityHint="Opens a date picker to select a date"
-            >
-              <View className="flex-row items-center gap-3">
-                <CalendarIcon size={18} className="text-muted-foreground" />
-                <P className="text-lg font-urbanist-semibold text-foreground">
-                  {format(selectedDate, "EEEE, MMM d, yyyy")}
-                </P>
+              <View className="flex-row items-center justify-center gap-4 mt-4">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="rounded-full"
+                  enableDebounce={false}
+                  disabled={servings <= 1}
+                  onPress={() => servings > 1 && setServings(servings - 1)}
+                  accessibilityLabel="Decrease servings"
+                >
+                  <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
+                </Button>
+                <Separator orientation="vertical" />
+                <View className="flex-row gap-1">
+                  <SlidingNumber value={servings} />
+                  <P className="font-urbanist-semibold text-foreground/80 pt-1">servings</P>
+                </View>
+                <Separator orientation="vertical" />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="rounded-full"
+                  enableDebounce={false}
+                  onPress={() => setServings(servings + 1)}
+                  accessibilityLabel="Increase servings"
+                >
+                  <PlusIcon className="text-foreground" size={20} strokeWidth={2.618} />
+                </Button>
               </View>
-            </Pressable>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+          {/* Date Selection */}
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Select Date</H4>
+              </View>
+              <Pressable
+                onPress={() => setShowDatePicker(true)}
+                className="w-full"
+                accessibilityRole="button"
+                accessibilityLabel="Open date picker"
+                accessibilityHint="Opens a date picker to select a date"
+              >
+                <View className="flex-row items-center gap-3">
+                  <CalendarIcon size={18} className="text-muted-foreground" />
+                  <P className="text-lg font-urbanist-semibold text-foreground">
+                    {format(selectedDate, "EEEE, MMM d, yyyy")}
+                  </P>
+                </View>
+              </Pressable>
+            </CardContent>
+          </Card>
 
-        {/* Meal Slot Selection */}
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Meal Time</H4>
-            </View>
-            <SegmentedButtons
-              columns={2}
-              buttons={MEAL_SLOT_OPTIONS}
-              value={selectedMealSlot}
-              onValueChange={handleMealSlotChange}
-            />
-          </CardContent>
-        </Card>
+          {/* Meal Slot Selection */}
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Meal Time</H4>
+              </View>
+              <SegmentedButtons
+                columns={isDualPane ? 4 : 2}
+                buttons={MEAL_SLOT_OPTIONS}
+                value={selectedMealSlot}
+                onValueChange={handleMealSlotChange}
+              />
+            </CardContent>
+          </Card>
+        </View>
       </ScrollView>
       <View
         pointerEvents="box-none"

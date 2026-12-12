@@ -41,12 +41,14 @@ import {
   emitFirstCookStarted,
 } from "~/lib/analytics/funnel-events";
 import { useFirstRunAha } from "~/hooks/useFirstRunAha";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function AhaScreen() {
   const colors = useColors();
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const { markSeen } = useFirstRunAha();
+  const { isDualPane } = useFoldableLayout();
 
   // Reuse the existing recommendations hook (cached availability + history),
   // then re-select the cook-tonight subset through the pure selector so the
@@ -129,7 +131,7 @@ export default function AhaScreen() {
 
             <View className="mt-6 flex-row flex-wrap">
               {cookTonight.map((item) => (
-                <View key={item.recipe.id} className="w-1/2">
+                <View key={item.recipe.id} className={isDualPane ? "w-1/3" : "w-1/2"}>
                   <RecipeItemCard
                     recipe={item.recipe}
                     completionPercentage={item.completionPercentage}

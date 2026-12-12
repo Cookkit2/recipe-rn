@@ -15,6 +15,9 @@ import { databaseFacade } from "~/data/db/DatabaseFacade";
 import { useTailoredRecipe } from "~/hooks/useTailoredRecipe";
 import { useRecipeStepPages, type StepPageData } from "~/hooks/useRecipeStepPages";
 import AddTimerDialog from "~/components/Timer/AddTimerDialog";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { IngredientsContent } from "~/components/Recipe/Step/IngredientContent";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function RecipeSteps() {
   const { recipeId, tailored, tailoredId } = useLocalSearchParams<{
@@ -26,6 +29,12 @@ export default function RecipeSteps() {
   const isTailored = tailored === "1";
   const { tailoredRecipe } = useTailoredRecipe(isTailored, tailoredId, recipeId, recipe);
   const [isAddTimerDialogOpen, setIsAddTimerDialogOpen] = useState(false);
+  const { left, right } = useSafeAreaInsets();
+  const { width, isDualPane, hingeGutter } = useFoldableLayout();
+  const safeContentWidth = Math.max(1, width - left - right);
+  const safePaneWidth = isDualPane
+    ? Math.floor((safeContentWidth - hingeGutter) / 2)
+    : safeContentWidth;
 
   // Keep the display awake while the cook is actively on this screen.
   // useKeepAwake activates on mount and releases on unmount, so the screen
@@ -38,7 +47,11 @@ export default function RecipeSteps() {
     setStatusBarStyle("auto", true);
   }, []);
 
-  const stepPages = useRecipeStepPages(activeRecipe);
+  const allStepPages = useRecipeStepPages(activeRecipe);
+  const stepPages = useMemo(
+    () => (isDualPane ? allStepPages.filter((page) => page.type !== "ingredients") : allStepPages),
+    [allStepPages, isDualPane]
+  );
 
   // Loading state
   if (isLoading && !tailoredRecipe) {
@@ -71,13 +84,44 @@ export default function RecipeSteps() {
 
   return (
     <RecipeStepsProvider stepPages={stepPages} recipe={activeRecipe} baseRecipeId={recipeId}>
-      <View className="flex-1 bg-background">
+      <View className="flex-1 bg-background" style={{ paddingLeft: left, paddingRight: right }}>
         <StepHeaderBar />
-        <StepCarousel
-          recipeId={recipeId}
-          onOpenAddTimerDialog={() => setIsAddTimerDialogOpen(true)}
-        />
-        <StepBottomBar />
+        {isDualPane ? (
+          <View className="flex-1 flex-row">
+            {/* Left Page: Pinned Ingredients Checklist */}
+            <View className="flex-1 px-6 py-8">
+              <View className="flex-1 bg-muted rounded-3xl border-continuous shadow-xl overflow-hidden">
+                <IngredientsContent
+                  ingredients={activeRecipe.ingredients}
+                  totalSteps={stepPages.length}
+                  hideStartButton
+                />
+              </View>
+            </View>
+
+            {/* Central Hinge Gutter */}
+            <View style={{ width: hingeGutter }} pointerEvents="none" />
+
+            {/* Right Page: Step Carousel + Voice Controls */}
+            <View className="flex-1">
+              <StepCarousel
+                recipeId={recipeId}
+                onOpenAddTimerDialog={() => setIsAddTimerDialogOpen(true)}
+                containerWidth={safePaneWidth}
+              />
+              <StepBottomBar />
+            </View>
+          </View>
+        ) : (
+          <>
+            <StepCarousel
+              recipeId={recipeId}
+              onOpenAddTimerDialog={() => setIsAddTimerDialogOpen(true)}
+              containerWidth={safePaneWidth}
+            />
+            <StepBottomBar />
+          </>
+        )}
         {/* <AddTimerDialog
           open={isAddTimerDialogOpen}
           onOpenChange={setIsAddTimerDialogOpen}

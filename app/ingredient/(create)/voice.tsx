@@ -25,6 +25,8 @@ import { log } from "~/utils/logger";
 import { H1, H4, P } from "~/components/ui/typography";
 import { Button } from "~/components/ui/button";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { ConfirmationListPane } from "./confirmation";
 
 type PermissionState = "unknown" | "granted" | "denied";
 
@@ -55,7 +57,7 @@ function PermissionDeniedFallback() {
   );
 }
 
-function useVoicePantryCreateLogic() {
+function useVoicePantryCreateLogic(isDualPane: boolean) {
   const router = useRouter();
   const { pushVoiceCandidates } = useCreateIngredientStore();
 
@@ -84,7 +86,9 @@ function useVoicePantryCreateLogic() {
       try {
         const status = await ExpoSpeechRecognitionModule.getPermissionsAsync();
         if (!mounted) return;
-        setPermission(status.granted ? "granted" : "denied");
+        setPermission(
+          status.granted ? "granted" : status.canAskAgain === false ? "denied" : "unknown"
+        );
       } catch (error) {
         log.warn("[voice-pantry] failed to read speech permission status", { error });
         if (mounted) setPermission("unknown");
@@ -136,8 +140,12 @@ function useVoicePantryCreateLogic() {
     }
 
     pushVoiceCandidates(candidates);
-    router.push("/ingredient/(create)/confirmation");
-  }, [stopListening, transcript, pushVoiceCandidates, router]);
+    if (isDualPane) {
+      setIsReviewing(false);
+    } else {
+      router.push("/ingredient/(create)/confirmation");
+    }
+  }, [stopListening, transcript, pushVoiceCandidates, isDualPane, router]);
 
   const handleToggle = useCallback(() => {
     if (isListening) {
@@ -154,55 +162,74 @@ export default function VoicePantryCreate() {
   const router = useRouter();
   const colors = useColors();
   const { top, bottom } = useSafeAreaInsets();
+  const { isDualPane, hingeGutter } = useFoldableLayout();
 
   const { permission, isListening, transcript, isReviewing, handleToggle } =
-    useVoicePantryCreateLogic();
+    useVoicePantryCreateLogic(isDualPane);
 
-  // ---- Denied / unsupported fallback: hand off to manual camera entry ----
-  if (permission === "denied") {
-    return <PermissionDeniedFallback />;
+  const voicePane =
+    permission === "denied" ? (
+      <PermissionDeniedFallback />
+    ) : (
+      <View
+        className="flex-1 bg-background items-center justify-center px-6"
+        style={{ paddingTop: top, paddingBottom: bottom }}
+      >
+        <H1 className="text-foreground text-center">Speak your fridge</H1>
+        <P className="text-muted-foreground text-center mt-2">
+          Tap the mic and list your ingredients in one go — “two eggs, milk and cheddar”.
+        </P>
+
+        <Button
+          size="lg"
+          variant={isListening ? "default" : "secondary"}
+          className="rounded-full mt-8"
+          onPress={handleToggle}
+          disabled={isReviewing}
+        >
+          <View className="flex-row items-center gap-2">
+            {isReviewing ? (
+              <ActivityIndicator />
+            ) : isListening ? (
+              <Mic color={colors.background} />
+            ) : (
+              <Mic color={colors.foreground} />
+            )}
+            <H4 className={isListening ? "text-background" : "text-foreground"}>
+              {isReviewing ? "Reviewing…" : isListening ? "Listening — tap to finish" : "Start"}
+            </H4>
+          </View>
+        </Button>
+
+        {transcript ? (
+          <View className="mt-8 px-4">
+            <P className="text-foreground text-center">{transcript}</P>
+          </View>
+        ) : null}
+
+        <Button variant="ghost" className="mt-6" onPress={() => router.back()}>
+          <P className="text-muted-foreground">Cancel</P>
+        </Button>
+      </View>
+    );
+
+  if (isDualPane) {
+    return (
+      <View className="flex-1 flex-row bg-background">
+        <View className="flex-1">{voicePane}</View>
+        <View
+          style={{ width: hingeGutter }}
+          className="items-center justify-center"
+          pointerEvents="none"
+        >
+          <View className="w-[1px] h-full bg-border/50" />
+        </View>
+        <View className="flex-1" style={{ paddingTop: top }}>
+          <ConfirmationListPane embedded />
+        </View>
+      </View>
+    );
   }
 
-  return (
-    <View
-      className="flex-1 bg-background items-center justify-center px-6"
-      style={{ paddingTop: top, paddingBottom: bottom }}
-    >
-      <H1 className="text-foreground text-center">Speak your fridge</H1>
-      <P className="text-muted-foreground text-center mt-2">
-        Tap the mic and list your ingredients in one go — “two eggs, milk and cheddar”.
-      </P>
-
-      <Button
-        size="lg"
-        variant={isListening ? "default" : "secondary"}
-        className="rounded-full mt-8"
-        onPress={handleToggle}
-        disabled={isReviewing}
-      >
-        <View className="flex-row items-center gap-2">
-          {isReviewing ? (
-            <ActivityIndicator />
-          ) : isListening ? (
-            <Mic color={colors.background} />
-          ) : (
-            <Mic color={colors.foreground} />
-          )}
-          <H4 className={isListening ? "text-background" : "text-foreground"}>
-            {isReviewing ? "Reviewing…" : isListening ? "Listening — tap to finish" : "Start"}
-          </H4>
-        </View>
-      </Button>
-
-      {transcript ? (
-        <View className="mt-8 px-4">
-          <P className="text-foreground text-center">{transcript}</P>
-        </View>
-      ) : null}
-
-      <Button variant="ghost" className="mt-6" onPress={() => router.back()}>
-        <P className="text-muted-foreground">Cancel</P>
-      </Button>
-    </View>
-  );
+  return voicePane;
 }
