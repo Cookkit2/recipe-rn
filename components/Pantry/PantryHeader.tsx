@@ -35,7 +35,10 @@ function HeaderFade({
 
 export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch }) {
   const router = useRouter();
-  const { fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  // A native toolbar has a fixed height. Auto-fitting a padded text line can
+  // collapse the glyphs even when there is ample horizontal space.
+  const compactTitle = fontScale > 1.3 || width < 380;
   const { isDualPane } = useFoldableLayout();
   const actions = [
     { label: "Search", icon: "magnifyingglass", onPress: () => pullSearch.open() },
@@ -49,10 +52,9 @@ export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch })
           <HeaderFade pullSearch={pullSearch} testID="pantry-header-title">
             <H1
               numberOfLines={1}
-              adjustsFontSizeToFit
               maxFontSizeMultiplier={1.15}
               className={
-                fontScale > 1.3 ? "font-bowlby-one text-2xl pl-2" : "font-bowlby-one pt-5 pb-2 pl-2"
+                compactTitle ? "font-bowlby-one text-2xl pl-2" : "font-bowlby-one text-4xl pl-2"
               }
             >
               Pantry

@@ -22,7 +22,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-haptics", () => ({ impactAsync: jest.fn(), ImpactFeedbackStyle: { Medium: 1 } }));
 jest.mock("~/components/ui/typography", () => ({
-  H1: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
+  H1: (props: React.ComponentProps<typeof Text>) => <Text {...props} />,
 }));
 jest.mock("../PantryHeaderActions", () => ({
   __esModule: true,
@@ -44,6 +44,32 @@ jest.mock("../PantryHeaderActions", () => ({
     </View>
   ),
 }));
+
+it.each([
+  [402, 1],
+  [466, 1],
+  [466, 3.1],
+  [320, 1],
+] as const)(
+  "keeps the native Pantry title readable at width %s and scale %s",
+  async (width, fontScale) => {
+    const dimensions = jest.spyOn(require("react-native"), "useWindowDimensions");
+    dimensions.mockReturnValue({ width, height: 800, scale: 3, fontScale });
+    const platform = jest.replaceProperty(Platform, "OS", "ios");
+    try {
+      const screen = await render(
+        <PantryHeader pullSearch={{ progress: { value: 0 }, phase: "closed" } as never} />
+      );
+      const title = screen.getByText("Pantry");
+      expect(title.props.adjustsFontSizeToFit).toBeFalsy();
+      expect(title.props.numberOfLines).toBe(1);
+      expect(title.props.className.includes("text-2xl")).toBe(fontScale > 1.3 || width < 380);
+    } finally {
+      platform.restore();
+      dimensions.mockRestore();
+    }
+  }
+);
 
 it("fades both header groups from the same live progress", async () => {
   const pullSearch = { progress: { value: 0 }, phase: "closed", open: jest.fn() };
