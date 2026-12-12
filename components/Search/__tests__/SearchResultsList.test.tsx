@@ -196,7 +196,7 @@ it("bounds late-mounted results above a keyboard that is already open", async ()
   expect(screen.getByText("Chicken curry")).toBeTruthy();
 });
 
-it("leaves Android's resized window in charge of keyboard avoidance", async () => {
+it("reserves the open keyboard on an edge-to-edge Android window", async () => {
   jest.replaceProperty(Platform, "OS", "android");
   mockKeyboardHeight.value = -310;
   const screen = await render(
@@ -212,5 +212,5 @@ it("leaves Android's resized window in charge of keyboard avoidance", async () =
   );
   expect(
     StyleSheet.flatten(screen.getByTestId("search-results-viewport").props.style).paddingBottom
-  ).toBe(0);
+  ).toBe(310);
 });

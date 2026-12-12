@@ -28,6 +28,12 @@ Cookkit uses **server-authoritative hybrid sync** — **not** a pure CRDT.
 
 This explicitly cites **[F11]** and **declines** pure-CRDT adoption. The hybrid is the cheapest correctness floor that matches what Figma and Linear ship.
 
+## Recovering an edit
+
+A member can undo the loss of a local edit when a newer household version replaces it. Both batch and realtime writers compare the incoming timestamp with the local timestamp. If the local version changed since the last sync and the pantry values differ, the writer saves the previous name, quantity, unit, expiry and catalog reference before applying the new version. This addresses the silent overwrite found in the audit while retaining the existing timestamp policy.
+
+WatermelonDB local storage keeps the latest conflict per item for up to 20 items, separately for each account and household. Leaving removes the log. The toast and Household settings offer Undo. It requires current membership, the same local version and a conditional server update matching household, stock ID and the exact winning timestamp. A changed or deleted row cannot be recreated by Undo. Dismiss removes only the notice. Telemetry records the table, count and resolution, without pantry contents.
+
 ## Consequences
 
 - **Positive.** Single source of truth keeps the model easy to reason about and test; conflict resolution is a one-line timestamp comparison, not a distributed-merge algorithm; no CRDT library, no tombstone-vector growth, no per-field versioning overhead.

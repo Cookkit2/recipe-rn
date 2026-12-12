@@ -58,3 +58,19 @@ it("scopes a removal to the verified household and reports denied deletes", asyn
   expect(request.searchParams.get("user_id")).toBe("eq.u1");
   expect(request.searchParams.get("household_id")).toBe("eq.h1");
 });
+
+it("restores only the exact version of a shared row and never inserts a deleted one", async () => {
+  const winner = "2026-11-01T00:00:00.111222Z";
+  mockFetch.mockResolvedValueOnce(new Response("[]", { status: 200 }));
+  const restored = await householdApi.restoreSharedStock(
+    { householdId: "h1", stockId: "s1", winner },
+    { quantity: 3, updated_at: "2026-12-01T00:00:00.000Z" }
+  );
+  expect(restored).toBeNull();
+  const [url, options] = mockFetch.mock.calls[0];
+  const query = new URL(url).searchParams;
+  expect(options.method).toBe("PATCH");
+  expect(query.get("id")).toBe("eq.s1");
+  expect(query.get("household_id")).toBe("eq.h1");
+  expect(query.get("updated_at")).toBe("eq." + winner);
+});

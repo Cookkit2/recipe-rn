@@ -166,7 +166,7 @@ async function getMembershipForUser(userId: string): Promise<Tables<"household_m
 }
 
 async function getSharedStock(householdId: string, since?: string): Promise<Tables<"stock">[]> {
-  if (!guardSupabase()) return [];
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
   let query = supabase!.from("stock").select("*").eq("household_id", householdId);
   if (since) {
     query = query.gt("updated_at", since);
@@ -177,7 +177,8 @@ async function getSharedStock(householdId: string, since?: string): Promise<Tabl
 }
 
 async function upsertSharedStock(items: SharedStockWrite[]): Promise<void> {
-  if (!guardSupabase() || items.length === 0) return;
+  if (!items.length) return;
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
   const included: SharedStockWrite[] = [];
   const omitted: SharedStockWrite[] = [];
   for (const item of items) {
@@ -192,6 +193,25 @@ async function upsertSharedStock(items: SharedStockWrite[]): Promise<void> {
     const { error } = await supabase!.from("stock").upsert(rows);
     handleError(error);
   }
+}
+
+async function restoreSharedStock(
+  { householdId, stockId, winner }: { householdId: string; stockId: string; winner: string },
+  values: Partial<
+    Pick<Tables<"stock">, "name" | "quantity" | "unit" | "expiry_date" | "base_ingredient_id">
+  > & { updated_at: string }
+) {
+  if (!supabase) throw new Error("Household service unavailable.");
+  const { data, error } = await supabase
+    .from("stock")
+    .update(values)
+    .eq("household_id", householdId)
+    .eq("id", stockId)
+    .eq("updated_at", winner)
+    .select("*")
+    .maybeSingle();
+  handleError(error);
+  return data;
 }
 
 async function clearHouseholdOnStock(householdId: string, userId: string): Promise<void> {
@@ -218,5 +238,6 @@ export const householdApi = {
   getMembershipForUser,
   getSharedStock,
   upsertSharedStock,
+  restoreSharedStock,
   clearHouseholdOnStock,
 };

@@ -12,6 +12,7 @@ import {
   useRemoveMember,
   useUpdateHouseholdName,
   useSyncSharedStock,
+  useResolveHouseholdConflict,
   useSharePrivateStock,
 } from "~/hooks/queries/useHouseholdQueries";
 import { useAuthStore } from "~/auth/AuthStore";
@@ -37,7 +38,8 @@ export default function HouseholdSettingsScreen() {
   const updateNameMutation = useUpdateHouseholdName();
   const syncMutation = useSyncSharedStock();
   const shareMutation = useSharePrivateStock();
-  const { lastSyncedAt, syncError, conflict, setConflict, isSyncing } = useHouseholdStore();
+  const resolution = useResolveHouseholdConflict();
+  const { lastSyncedAt, syncError, conflict, isSyncing } = useHouseholdStore();
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState("");
 
@@ -260,12 +262,27 @@ export default function HouseholdSettingsScreen() {
           );
         }}
       />
-      {conflict && (
-        <View className="p-3 rounded-xl bg-muted">
-          <P accessibilityLiveRegion="polite">{conflict}</P>
-          <Button variant="ghost" onPress={() => setConflict(null)}>
-            <P>Dismiss</P>
-          </Button>
+      {conflict && conflict.householdId === householdSupabaseId && conflict.userId === user.id && (
+        <View className="p-3 rounded-xl bg-muted mb-3">
+          <P accessibilityLiveRegion="polite">
+            A newer household edit replaced your change to {conflict.before.name}.
+          </P>
+          <View className="flex-row flex-wrap">
+            <Button
+              variant="ghost"
+              disabled={resolution.isPending || isSyncing}
+              onPress={() => resolution.mutate({ entry: conflict, action: "undo" })}
+            >
+              <P>Undo</P>
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={resolution.isPending}
+              onPress={() => resolution.mutate({ entry: conflict, action: "dismiss" })}
+            >
+              <P>Dismiss</P>
+            </Button>
+          </View>
         </View>
       )}
       {/* Sync Status */}

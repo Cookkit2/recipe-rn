@@ -1,3 +1,4 @@
+import type { StockConflict } from "~/data/services/householdConflicts";
 import { create } from "zustand";
 import type Household from "~/data/db/models/Household";
 import type HouseholdMember from "~/data/db/models/HouseholdMember";
@@ -9,8 +10,8 @@ interface HouseholdState {
   isSyncing: boolean;
   lastSyncedAt: number | null;
   syncError: string | null;
-  conflict: string | null;
-  setConflict: (message: string | null) => void;
+  conflict: StockConflict | null;
+  setConflict: (message: StockConflict | null) => void;
   realtimeConnected: boolean;
 
   setCurrentHousehold: (household: Household | null) => void;

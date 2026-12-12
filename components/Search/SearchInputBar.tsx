@@ -1,5 +1,5 @@
 import { useImperativeHandle, useRef, type Ref } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, type TextInputInstance } from "react-native";
+import { Pressable, StyleSheet, TextInput, type TextInputInstance } from "react-native";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { SymbolView } from "expo-symbols";
 import { SearchIcon, SparklesIcon, XIcon } from "lucide-react-native";
@@ -39,11 +39,10 @@ export function SearchInputBar({
   const colors = useColors();
   const { theme } = useUniwind();
   const { height, progress } = useReanimatedKeyboardAnimation();
-  const ios = Platform.OS === "ios";
   const glass = isLiquidGlassAvailable();
   const position = useAnimatedStyle(() => ({
-    // Android already resizes the app window above the keyboard.
-    transform: [{ translateY: ios ? height.value : 0 }],
+    // The Android edge-to-edge root keeps its full height with the keyboard open.
+    transform: [{ translateY: height.value }],
     paddingBottom: 8 + bottom * (1 - progress.value),
   }));
   useImperativeHandle(

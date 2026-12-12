@@ -55,6 +55,7 @@ export function createAppCookingAgent(queryClient?: QueryClient): CookingAgent {
             fat: r.fat ?? null,
             fiber: r.fiber ?? null,
             servings: r.servings ?? null,
+            prepMinutes: r.prepMinutes ?? null,
             cookMinutes: r.cookMinutes ?? null,
             ingredients: r.ingredients,
           })),

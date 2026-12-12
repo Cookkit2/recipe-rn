@@ -253,7 +253,7 @@ export const leaveHousehold = async (householdId: string): Promise<void> => {
 };
 
 async function discardHouseholdCache(local: Household, userId: string) {
-  householdSyncService.forgetHousehold(local.supabaseId);
+  await householdSyncService.forgetHousehold(local.supabaseId, userId);
   await database.write(async () => {
     const members = await database
       .get<HouseholdMember>("household_member")
@@ -294,7 +294,7 @@ export const dissolveHousehold = async (
   await householdApi.clearHouseholdOnStock(householdSupabaseId, user.id);
 
   await householdApi.dissolveHousehold(householdSupabaseId);
-  householdSyncService.forgetHousehold(householdSupabaseId);
+  await householdSyncService.forgetHousehold(householdSupabaseId, user.id);
 
   // Clean up local DB
   const stockCollection = database.collections.get("stock");
@@ -366,7 +366,7 @@ export const regenerateInviteCode = async (
  * Sync shared stock from Supabase to local DB
  */
 export const syncSharedStock = async (householdSupabaseId: string): Promise<void> => {
-  await householdSyncService.syncHousehold(householdSupabaseId);
+  await householdSyncService.syncOrThrow(householdSupabaseId);
 };
 
 export const removeMember = async (memberUserId: string): Promise<void> => {

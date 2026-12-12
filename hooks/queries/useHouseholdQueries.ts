@@ -1,4 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { resolveConflict, type StockConflict } from "~/data/services/householdConflicts";
+import { recipeQueryKeys } from "./recipeQueryKeys";
 import { useAuthStore } from "~/auth/AuthStore";
 import { householdQueryKeys } from "./householdQueryKeys";
 import * as householdApiFunctions from "~/data/api/householdApi";
@@ -206,19 +208,38 @@ export function useRegenerateInviteCode() {
   });
 }
 
-/**
- * Mutation hook to sync shared stock
- *
- * @returns React Query mutation for syncing shared stock
- *
- * @remarks
- * - No cache invalidation (sync is a background operation)
- * - No toast notifications
- */
+function useRefreshHouseholdPantry() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
+    void client.invalidateQueries({ queryKey: recipeQueryKeys.availability() });
+  };
+}
+
 export function useSyncSharedStock() {
+  const refresh = useRefreshHouseholdPantry();
   return useMutation({
     mutationFn: (householdSupabaseId: string) =>
       householdApiFunctions.syncSharedStock(householdSupabaseId),
+    onSuccess: refresh,
+    retry: false,
+  });
+}
+
+export function useResolveHouseholdConflict() {
+  const refresh = useRefreshHouseholdPantry();
+  return useMutation({
+    mutationFn: ({ entry, action }: { entry: StockConflict; action: "undo" | "dismiss" }) =>
+      resolveConflict(entry, action),
+    retry: false,
+    networkMode: "always",
+    onSuccess: (_, { action }) => {
+      if (action === "undo") {
+        refresh();
+        toast.success("Your edit was restored.");
+      }
+    },
+    onError: () => toast.error("Couldn’t update this item. Check the latest shared pantry."),
   });
 }
 

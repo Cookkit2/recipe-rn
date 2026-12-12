@@ -9,6 +9,7 @@ jest.mock("~/data/db/database", () => {
   };
   return {
     database: {
+      localStorage: { get: jest.fn(), set: jest.fn() },
       collections: {
         get: jest.fn((table: string) => (table === "stock" ? stockCollection : null)),
       },
@@ -19,6 +20,9 @@ jest.mock("~/data/db/database", () => {
   };
 });
 
+jest.mock("~/auth/AuthStore", () => ({
+  useAuthStore: { getState: () => ({ user: { id: "member" } }) },
+}));
 jest.mock("~/data/supabase-api/HouseholdApi", () => ({
   householdApi: {
     getSharedStock: jest.fn().mockResolvedValue([]),
@@ -59,6 +63,7 @@ function makeMockQueue() {
 function makeStockRow(overrides: Partial<any> = {}) {
   return {
     supabaseId: "stock-1",
+    householdId: "household-1",
     name: "Milk",
     baseIngredientId: undefined as string | null | undefined,
     quantity: 1,
@@ -90,6 +95,7 @@ describe("HouseholdSyncService pullRemoteChanges — LWW guard (audit defect #1,
 
     (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
       {
+        household_id: "household-1",
         id: "stock-1",
         name: "Milk",
         quantity: 2, // staler remote value
@@ -313,6 +319,7 @@ describe("household stock catalog identity", () => {
       stockCollection.fetch.mockResolvedValueOnce([local]);
       (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
         {
+          household_id: "household-1",
           id: "stock-1",
           name: "Milk",
           updated_at: "2024-02-01T00:00:00Z",
@@ -335,6 +342,7 @@ describe("household stock catalog identity", () => {
     });
     (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
       {
+        household_id: "household-1",
         id: "remote-stock",
         name: "Milk",
         base_ingredient_id: catalogId,
@@ -403,6 +411,6 @@ it("does not replay a stale offline quantity and informs the member when the new
   await Promise.all([service.syncHousehold("household-1"), service.syncHousehold("household-1")]);
   expect(queue.drain).toHaveBeenCalledTimes(1);
   expect(householdApi.upsertSharedStock).not.toHaveBeenCalled();
-  expect(useHouseholdStore.getState().conflict).toContain("Milk");
+  expect(useHouseholdStore.getState().conflict?.before.name).toBe("Milk");
   expect(local.quantity).toBe(2);
 });

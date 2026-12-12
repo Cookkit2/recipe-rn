@@ -1,9 +1,16 @@
+import { matchesRecipeIngredient } from "~/utils/recipe-ingredient-match";
 import type { AgentTurnInput, AgentEvent, CookingAgent } from "./types";
-import { analyzePantryDiet, rankRecipes, type CookingDataClient } from "./tools/planning";
+import {
+  analyzePantryDiet,
+  rankRecipes,
+  type CatalogRecipe,
+  type PantryItem,
+  type CookingDataClient,
+} from "./tools/planning";
 import { formatDietAnalysis } from "./diet-analysis";
 import { runGetPantry, formatPantryReadPages } from "./pantry-read";
 
-type Intent = "pantry" | "diet" | "recipes";
+type Intent = "pantry" | "diet" | "recipes" | "expiring" | "quick";
 type Classifier = (query: string) => Promise<string>;
 
 export async function readIntent(query: string, classify?: Classifier): Promise<Intent | null> {
@@ -37,9 +44,53 @@ export async function readIntent(query: string, classify?: Classifier): Promise<
     )
   )
     return "recipes";
+  if (text === "what can i cook using the food expiring soon in my pantry") return "expiring";
+  if (text === "suggest a quick dinner using my pantry ingredients") return "quick";
   if (!classify) return null;
   const intent = await classify(text).catch(() => "other");
   return intent === "pantry" || intent === "recipes" || intent === "diet" ? intent : null;
+}
+
+function localSuggestions(
+  intent: "quick" | "expiring" | "recipes",
+  pantry: PantryItem[],
+  catalog: CatalogRecipe[]
+) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const until = new Date(today);
+  until.setDate(until.getDate() + 4);
+  const available = pantry.filter(
+    (item) =>
+      (item.quantity == null || item.quantity > 0) &&
+      (!item.expiryDate || Date.parse(item.expiryDate) >= +today)
+  );
+  const names = available.map((item) => item.name);
+  if (intent === "recipes") return { names, candidates: catalog };
+  if (intent === "quick") {
+    const candidates = catalog.filter((recipe) => {
+      const tags = recipe.tags.map((tag) => tag.toLowerCase());
+      const cook = recipe.cookMinutes;
+      const prep = recipe.prepMinutes ?? 0;
+      return (
+        (tags.includes("meal") || tags.includes("dinner")) &&
+        cook != null &&
+        cook > 0 &&
+        prep >= 0 &&
+        cook + prep <= 30
+      );
+    });
+    return { names, candidates };
+  }
+  const soon = available.filter((item) => item.expiryDate && Date.parse(item.expiryDate) < +until);
+  const candidates = soon.length
+    ? catalog.filter((recipe) =>
+        recipe.ingredients.some((ingredient) =>
+          soon.some((item) => matchesRecipeIngredient(item.name, ingredient.name))
+        )
+      )
+    : [];
+  return { names, candidates };
 }
 
 // Writes and multi-step requests stay with the existing tool authorization flow.
@@ -100,12 +151,8 @@ export class LocalCookingAgent implements CookingAgent {
         } else {
           const catalog = await this.data.listRecipes();
           if (input.signal?.aborted) return;
-          const recipes = rankRecipes(
-            catalog.recipes,
-            pantry.map((i) => i.name),
-            profile,
-            5
-          );
+          const { names, candidates } = localSuggestions(intent, pantry, catalog.recipes);
+          const recipes = rankRecipes(candidates, names, profile, 5);
           yield {
             type: "tool-result",
             toolName,

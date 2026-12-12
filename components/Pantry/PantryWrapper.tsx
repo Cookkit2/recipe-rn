@@ -1,4 +1,4 @@
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { Platform, Pressable, View, useWindowDimensions } from "react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { TEST_IDS } from "~/constants/test-ids";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -93,7 +93,13 @@ function PantryContent({ pullSearch }: { pullSearch: ReturnType<typeof usePantry
       ? singleBounds
       : null;
   const screenHeight = constrainedSinglePane?.height ?? windowHeight;
-  const contentTop = constrainedSinglePane ? 0 : top;
+  // iOS adjusts the list under the transparent native header automatically.
+  // Android only reports the status bar in the safe area.
+  const contentTop = constrainedSinglePane
+    ? 0
+    : Platform.OS === "android"
+      ? Math.max(top, headerHeight)
+      : top;
   const contentLeft = constrainedSinglePane ? 0 : left;
   const contentRight = constrainedSinglePane ? 0 : right;
 
@@ -268,6 +274,7 @@ function PantryContent({ pullSearch }: { pullSearch: ReturnType<typeof usePantry
         ]}
       >
         <AnimatedPressable
+          testID="pantry-ingredient-panel"
           className="relative flex-1 min-w-0 bg-background overflow-hidden"
           style={[
             containerStyle,

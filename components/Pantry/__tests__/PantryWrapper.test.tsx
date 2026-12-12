@@ -1,5 +1,5 @@
 import React from "react";
-import { Dimensions, Pressable, StyleSheet, View } from "react-native";
+import { Dimensions, Platform, Pressable, StyleSheet, View } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import PantryWrapper from "../PantryWrapper";
 import { TEST_IDS } from "~/constants/test-ids";
@@ -107,6 +107,22 @@ jest.mock("../IngredientLists", () => ({
     return null;
   },
 }));
+
+it.each([
+  ["android", 116],
+  ["ios", 62],
+] as const)("keeps the pantry clear of the %s header", async (os, expected) => {
+  pantry.isRecipeOpen = false;
+  const platform = jest.replaceProperty(Platform, "OS", os);
+  try {
+    const screen = await render(<PantryWrapper pullSearch={mockPullSearch as never} />);
+    expect(
+      StyleSheet.flatten(screen.getByTestId("pantry-ingredient-panel").props.style).paddingTop
+    ).toBe(expected);
+  } finally {
+    platform.restore();
+  }
+});
 
 it("keeps the same search surface through the pull, release and closing fade", async () => {
   mockIngredientMount.mockClear();

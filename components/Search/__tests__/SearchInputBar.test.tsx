@@ -83,12 +83,12 @@ it("renders independent, matching glass circles outside the input and retains th
 });
 
 it.each(["ios", "android"])(
-  "positions the row above the keyboard on %s without doubling Android's resize",
+  "positions the row above the keyboard on the edge-to-edge %s window",
   async (os) => {
     mockPlatform = os;
     const screen = await render(<SearchInputBar {...props} />);
     const row = () => StyleSheet.flatten(screen.getByTestId("search-input-bar").props.style);
-    expect(row().transform).toEqual([{ translateY: os === "ios" ? -310 : 0 }]);
+    expect(row().transform).toEqual([{ translateY: -310 }]);
     expect(row().paddingBottom).toBe(8);
     mockHeight.value = 0;
     mockProgress.value = 0;

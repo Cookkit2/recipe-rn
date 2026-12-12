@@ -1,3 +1,5 @@
+import { loadConflict } from "~/data/services/householdConflicts";
+import { toast } from "sonner-native";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +9,7 @@ import { householdRealtimeService as realtime } from "~/data/services/HouseholdR
 import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
 import { householdQueryKeys } from "./queries/householdQueryKeys";
-import { useCurrentHousehold } from "./queries/useHouseholdQueries";
+import { useCurrentHousehold, useResolveHouseholdConflict } from "./queries/useHouseholdQueries";
 import { pantryQueryKeys } from "./queries/pantryQueryKeys";
 import { recipeQueryKeys } from "./queries/recipeQueryKeys";
 
@@ -16,9 +18,27 @@ export function useHouseholdSync() {
   const { data } = useCurrentHousehold();
   const id = data?.supabaseId;
   const client = useQueryClient();
+  const conflict = useHouseholdStore((s) => s.conflict);
+  const { mutate: resolve } = useResolveHouseholdConflict();
+  useEffect(() => {
+    if (!conflict || conflict.householdId !== id || conflict.userId !== user?.id) return;
+    const notice = toast(
+      "A newer household edit replaced your change to " + conflict.before.name + ".",
+      {
+        action: { label: "Undo", onClick: () => resolve({ entry: conflict, action: "undo" }) },
+      }
+    );
+    return () => {
+      toast.dismiss(notice);
+    };
+  }, [conflict, id, user?.id, resolve]);
   useEffect(() => {
     if (!user || user.isAnonymous || !id) return;
     let stopped = false;
+    const syncKey = [...householdQueryKeys.sharedStock(id), user.id];
+    void loadConflict(id).catch(() => {
+      if (!stopped) useHouseholdStore.getState().setSyncError("Couldn’t load household changes.");
+    });
     let running = false;
     let rerun = false;
     const refresh = () => {
@@ -44,7 +64,15 @@ export function useHouseholdSync() {
           return;
         }
         realtime.subscribe(id);
-        await householdSyncService.syncHousehold(id);
+        await client.fetchQuery({
+          queryKey: syncKey,
+          staleTime: 0,
+          retry: false,
+          queryFn: async () => {
+            await householdSyncService.syncOrThrow(id);
+            return Date.now();
+          },
+        });
         refresh();
       } catch {
         if (!stopped)
@@ -80,6 +108,8 @@ export function useHouseholdSync() {
     void sync();
     return () => {
       stopped = true;
+      householdSyncService.cancel(id);
+      client.removeQueries({ queryKey: syncKey });
       clearTimeout(timer);
       clearInterval(retry);
       stopEdits();
