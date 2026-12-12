@@ -97,6 +97,10 @@ jest.mock("../RecipeLists", () => ({
   __esModule: true,
   default: (props: unknown) => mockRecipeList(props),
 }));
+jest.mock("~/app/meal-plan", () => ({
+  MealPlanContent: ({ embedded }: { embedded: boolean }) =>
+    embedded ? <View testID="plan-calendar" /> : null,
+}));
 const mockIngredientMount = jest.fn();
 let mockOnPantryReady: (() => void) | undefined;
 jest.mock("../IngredientLists", () => ({
@@ -107,6 +111,36 @@ jest.mock("../IngredientLists", () => ({
     return null;
   },
 }));
+
+it("switches the tab treatment between the existing roots and rolls back to the drawer", async () => {
+  pantry.isRecipeOpen = false;
+  mockPullSearch.phase = "closed";
+  mockIngredientMount.mockClear();
+  mockRecipeList.mockClear();
+  const onSelect = jest.fn();
+  const page = (tab?: "Pantry" | "Discover" | "Plan") => (
+    <PantryWrapper pullSearch={mockPullSearch as never} tab={tab} onSelectTab={onSelect} />
+  );
+  const ui = await render(page("Pantry"));
+  expect(mockRecipeList).not.toHaveBeenCalled();
+  expect(ui.queryByTestId(TEST_IDS.home.recipeSheet, { includeHiddenElements: true })).toBeNull();
+  await fireEvent.press(ui.getByRole("tab", { name: "Discover" }));
+  expect(onSelect).toHaveBeenCalledWith("Discover");
+  await ui.rerender(page("Discover"));
+  await waitFor(() =>
+    expect(mockRecipeList).toHaveBeenCalledWith(
+      expect.objectContaining({ active: true, presentation: "discover" })
+    )
+  );
+  await ui.rerender(page("Plan"));
+  expect(await ui.findByTestId("plan-calendar")).toBeTruthy();
+  expect(ui.getByRole("tab", { name: "Plan", selected: true })).toBeTruthy();
+  await ui.rerender(page());
+  expect(ui.queryByRole("tab")).toBeNull();
+  expect(ui.queryByTestId(TEST_IDS.home.recipeSheet)).toBeNull();
+  expect(ui.getByTestId(TEST_IDS.home.recipeSheet, { includeHiddenElements: true })).toBeTruthy();
+  expect(mockIngredientMount).toHaveBeenCalledTimes(1);
+});
 
 it.each([
   ["android", 116],
@@ -182,7 +216,8 @@ describe("recipe drawer viewport", () => {
     pantry.isRecipeOpen = open;
     pantry.translateY.value = translation;
     const screen = await render(<PantryWrapper pullSearch={mockPullSearch as never} />);
-    const drawer = screen.getByTestId(TEST_IDS.home.recipeSheet);
+    const drawer = screen.getByTestId(TEST_IDS.home.recipeSheet, { includeHiddenElements: true });
+    expect(drawer.props.accessibilityElementsHidden).toBe(!open);
     const style = StyleSheet.flatten(drawer.props.style);
     expect(style.top).toBeGreaterThanOrEqual(0);
     expect(style.top).toBeLessThanOrEqual(Dimensions.get("window").height);

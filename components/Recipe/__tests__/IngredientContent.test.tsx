@@ -17,6 +17,7 @@ jest.mock("~/store/RecipeStepsContext", () => ({
   useRecipeSteps: () => {
     const [used, setUsed] = require("react").useState(new Set<string>());
     return {
+      recipe: { servings: 2 },
       usedIngredientIds: used,
       toggleIngredient: (id: string) => {
         mockToggle(id);
@@ -123,4 +124,16 @@ it("still toggles when haptics are unavailable", async () => {
   expect(screen.getByRole("button", { name: /^Flour\./ }).props.accessibilityState.selected).toBe(
     true
   );
+});
+
+it("scales the visible and spoken amounts and separates repeated ingredients", async () => {
+  const flour = { name: "flour", relatedIngredientId: "flour", quantity: 100, unit: "g" };
+  const screen = await render(
+    <IngredientsContent ingredients={[flour, { ...flour, quantity: 20 }]} totalSteps={2} />
+  );
+  expect(screen.getByText("50 g")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: /Flour.*50 g/ }));
+  expect(
+    screen.getByRole("button", { name: /Flour.*10 g/ }).props.accessibilityState.selected
+  ).toBe(false);
 });

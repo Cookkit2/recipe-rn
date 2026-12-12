@@ -20,9 +20,13 @@ const TonightExperiment = lazy(() => import("./TonightExperiment"));
 export default function IngredientLists({
   pullSearch,
   onReady,
+  showTonight,
+  tabbed,
 }: {
   pullSearch: ReturnType<typeof usePantryPullSearch>;
   onReady?: () => void;
+  showTonight?: boolean;
+  tabbed?: boolean;
 }) {
   const { bottom } = useSafeAreaInsets();
   const { isDualPane, gridColumns, dualPaneGridColumns } = useFoldableLayout();
@@ -89,7 +93,7 @@ export default function IngredientLists({
         keyExtractor={(item) => item.id.toString()}
         numColumns={numColumns}
         contentContainerStyle={{
-          paddingBottom: isDualPane ? 24 : 100 + bottom,
+          paddingBottom: isDualPane || tabbed ? 24 : 100 + bottom,
           flexGrow: items.length === 0 ? 1 : undefined,
         }}
         showsVerticalScrollIndicator={false}
@@ -100,7 +104,8 @@ export default function IngredientLists({
         ListHeaderComponent={
           <View className="bg-background pt-2">
             <IngredientCategoryButtonGroup />
-            {!isDualPane &&
+            {showTonight &&
+              !isDualPane &&
               !isRecipeOpen &&
               isFetched &&
               selectedItemType === "all" &&

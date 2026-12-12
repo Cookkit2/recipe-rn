@@ -15,7 +15,18 @@ grant select on public.household_members to authenticated;
 insert into public.households values('11111111-1111-4111-8111-111111111111');
 insert into auth.users select ('00000000-0000-4000-8000-00000000000'||i)::uuid from generate_series(1,3) i;
 insert into public.household_members select u.id,h.id from auth.users u cross join public.households h where u.id::text not like '%3';
+insert into public.feature_flags values('ai_meal_plan',false);
 \ir ../supabase/migrations/202612120001_household_cookbook.sql
+do $$ begin
+  if (select count(*) from public.feature_flags where key in
+      ('home_tabs','home_cook_tonight','on_device_ai','annual_default','long_trial','harder_paywall','ai_meal_plan')
+      and enabled is false) <> 7 then
+    raise exception 'unsafe rollout defaults or existing feature flag changed';
+  end if;
+  if (select enabled from public.feature_flags where key='onboarding_aha') is not true then
+    raise exception 'missing first-cook default';
+  end if;
+end $$;
 set local role authenticated;
 set local request.jwt.claim.sub='00000000-0000-4000-8000-000000000001';
 insert into household_recipes(household_id,author_id,source_key,snapshot)

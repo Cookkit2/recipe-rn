@@ -9,6 +9,7 @@
 // and writes the resulting rows via MealPlanRepository.batchUpsert.
 //
 import { onlineManager } from "@tanstack/react-query";
+import { homeMilestone } from "~/lib/analytics/home-metrics";
 import { pantryApi } from "~/data/api/pantryApi";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { recipeApi } from "~/data/api/recipeApi";
@@ -188,6 +189,7 @@ export function useMealPlanGeneration() {
       return { meals, projectedMacros, tailored, fallback: pending.length - tailored };
     },
     onSuccess: (data) => {
+      homeMilestone("plan_added");
       // Invalidate everything the calendar + grocery list + badges read from.
       // The grocery list (useGroceryList) derives from the meal-plan query and
       // auto-dedups against pantry — no separate grocery logic here.

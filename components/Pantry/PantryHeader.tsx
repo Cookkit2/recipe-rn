@@ -33,12 +33,18 @@ function HeaderFade({
   );
 }
 
-export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch }) {
+export default function PantryHeader({
+  pullSearch,
+  title = "Pantry",
+}: {
+  pullSearch: PullSearch;
+  title?: string;
+}) {
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
   // A native toolbar has a fixed height. Auto-fitting a padded text line can
   // collapse the glyphs even when there is ample horizontal space.
-  const compactTitle = fontScale > 1.3 || width < 380;
+  const compactTitle = fontScale > 1.3 || width < 380 || title === "Discover";
   const { isDualPane } = useFoldableLayout();
   const actions = [
     { label: "Search", icon: "magnifyingglass", onPress: () => pullSearch.open() },
@@ -57,7 +63,7 @@ export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch })
                 compactTitle ? "font-bowlby-one text-2xl pl-2" : "font-bowlby-one text-4xl pl-2"
               }
             >
-              Pantry
+              {title}
             </H1>
           </HeaderFade>
         </Stack.Toolbar.View>

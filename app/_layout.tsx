@@ -35,6 +35,7 @@ import { AnimatedStack } from "~/components/AnimatedStack";
 import { useNativeAppearance } from "~/hooks/useNativeAppearance";
 import { NotificationProvider } from "~/lib/notifications";
 import { getInstallAnchor } from "~/lib/install-anchor";
+import { homeTouchStart, homeTouchEnd } from "~/lib/analytics/home-metrics";
 import {
   diffCustomerInfo,
   emitAppFirstOpen,
@@ -143,7 +144,13 @@ export default Sentry.wrap(function RootLayout() {
 
   return (
     <GestureHandlerRootView className="flex-1 bg-background">
-      <View testID={TEST_IDS.appRoot} collapsable={false} style={{ flex: 1 }}>
+      <View
+        testID={TEST_IDS.appRoot}
+        collapsable={false}
+        style={{ flex: 1 }}
+        onTouchStart={homeTouchStart}
+        onTouchEnd={homeTouchEnd}
+      >
         <SafeAreaProvider>
           <QueryProvider>
             <AuthProvider strategy={authStrategy} autoInitialize={true}>

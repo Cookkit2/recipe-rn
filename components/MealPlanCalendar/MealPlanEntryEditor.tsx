@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Modal,
+  ScrollView,
   View,
   TextInput,
   Pressable,
@@ -60,12 +61,20 @@ export default function MealPlanEntryEditor({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         className="flex-1 justify-end bg-black/40"
       >
-        <View className="bg-background rounded-t-3xl p-6 pb-10 gap-4">
+        <ScrollView
+          className="bg-background rounded-t-3xl"
+          style={{ maxHeight: "90%", flexGrow: 0 }}
+          contentContainerClassName="p-6 pb-10 gap-4"
+          keyboardShouldPersistTaps="handled"
+        >
           <H3>{meal.recipe?.title ?? "Planned meal"}</H3>
           <Pressable
             onPress={() => setShowDate(!showDate)}
             accessibilityRole="button"
             accessibilityLabel="Choose meal date"
+            accessibilityValue={{ text: date.toLocaleDateString() }}
+            accessibilityState={{ expanded: showDate }}
+            className="min-h-11 justify-center"
           >
             <P>{date.toLocaleDateString()}</P>
           </Pressable>
@@ -83,6 +92,8 @@ export default function MealPlanEntryEditor({
             {MEAL_SLOTS.map((value) => (
               <Button
                 key={value}
+                accessibilityLabel={value}
+                accessibilityState={{ selected: slot === value }}
                 variant={slot === value ? "default" : "outline"}
                 size="sm"
                 onPress={() => setSlot(value)}
@@ -97,7 +108,7 @@ export default function MealPlanEntryEditor({
             value={servings}
             onChangeText={setServings}
             keyboardType="decimal-pad"
-            className="rounded-lg border border-border text-foreground px-3 py-2"
+            className="min-h-11 rounded-lg border border-border text-foreground px-3 py-2"
           />
           <Button
             onPress={save}
@@ -106,7 +117,7 @@ export default function MealPlanEntryEditor({
           >
             <P>Save meal</P>
           </Button>
-          <View className="flex-row justify-between">
+          <View className="flex-row flex-wrap justify-between">
             <Button
               variant="ghost"
               disabled={busy}
@@ -124,7 +135,7 @@ export default function MealPlanEntryEditor({
               <P>Cancel</P>
             </Button>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
   );

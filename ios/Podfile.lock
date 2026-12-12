@@ -111,6 +111,8 @@ PODS:
   - ExpoModulesWorklets (58.0.22):
     - ExpoModulesCore
     - ExpoModulesJSI
+  - ExpoNetwork (58.0.6):
+    - ExpoModulesCore
   - ExpoNotifications (58.1.5):
     - ExpoModulesCore
   - ExpoRouter (58.0.23):
@@ -2668,6 +2670,7 @@ DEPENDENCIES:
   - ExpoModulesCore (from `../node_modules/expo-modules-core`)
   - ExpoModulesJSI (from `../node_modules/expo-modules-jsi/apple`)
   - ExpoModulesWorklets (from `../node_modules/expo-modules-core`)
+  - ExpoNetwork (from `../node_modules/expo-network/ios`)
   - ExpoNotifications (from `../node_modules/expo-notifications/ios`)
   - ExpoRouter (from `../node_modules/expo-router/ios`)
   - ExpoSecureStore (from `../node_modules/expo-secure-store/ios`)
@@ -2871,6 +2874,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-modules-jsi/apple"
   ExpoModulesWorklets:
     :path: "../node_modules/expo-modules-core"
+  ExpoNetwork:
+    :path: "../node_modules/expo-network/ios"
   ExpoNotifications:
     :path: "../node_modules/expo-notifications/ios"
   ExpoRouter:
@@ -3149,6 +3154,7 @@ SPEC CHECKSUMS:
   ExpoModulesCore: b488fecfef62ddc399d927ab91783e877c4c56b4
   ExpoModulesJSI: c9c0f51a8d697acd389d9d62e7607e37433b5c1a
   ExpoModulesWorklets: 732571d0eb77490afb453b46c2a7cb1a73dff592
+  ExpoNetwork: e84ff129846dc6c535054db63df0c3ab0a543541
   ExpoNotifications: cf9c6c2d03c3cf801be923091eb06b07e792be2f
   ExpoRouter: 0158cd137b6dce3a12fc5ca54709f8f750ea48e8
   ExpoSecureStore: fe38b7c23d08d3fc293b7301f4068c35ba26a9ae

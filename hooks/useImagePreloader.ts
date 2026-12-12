@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { prefetchImages } from "~/lib/image-prefetch";
+import { onlineManager } from "@tanstack/react-query";
+import { resolveImageCacheTier } from "~/lib/image-cache";
 import { log } from "~/utils/logger";
 
 const DEFAULT_PREFETCH_BATCH_SIZE = 8;
@@ -69,6 +71,9 @@ export function useImagePreloader(options: UseImagePreloaderOptions = {}) {
     onError,
   } = options;
 
+  const [batchLimit] = useState(() =>
+    resolveImageCacheTier() === "low" ? 2 : DEFAULT_PREFETCH_BATCH_SIZE
+  );
   const [isPreloading, setIsPreloading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const mountedRef = useRef(true);
@@ -76,18 +81,27 @@ export function useImagePreloader(options: UseImagePreloaderOptions = {}) {
 
   useEffect(() => {
     mountedRef.current = true;
-    controllerRef.current = new AbortController();
+    const cancel = () => {
+      controllerRef.current.abort();
+      controllerRef.current = new AbortController();
+      setIsPreloading(false);
+    };
+    if (!enabled || controllerRef.current.signal.aborted) cancel();
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (!online) cancel();
+    });
     return () => {
+      unsubscribe();
       mountedRef.current = false;
       controllerRef.current.abort();
     };
-  }, []);
+  }, [enabled]);
 
   const prefetch = useCallback(
     (urls: string | string[]) => {
       // Skip prefetch entirely when the caller reports offline (or otherwise
       // disabled). Avoids queueing prefetches that will fail on a dead network.
-      if (!enabled) return Promise.resolve(true);
+      if (!enabled || !onlineManager.isOnline()) return Promise.resolve(true);
 
       const list = Array.isArray(urls) ? urls : [urls];
       const valid = dedupe(list);
@@ -99,7 +113,10 @@ export function useImagePreloader(options: UseImagePreloaderOptions = {}) {
         const runPrefetch = async () => {
           let ok = false;
           try {
-            ok = await prefetchImages(valid, cachePolicy, concurrency, signal);
+            const cap = Number.isFinite(concurrency)
+              ? Math.min(concurrency, batchLimit)
+              : batchLimit;
+            ok = await prefetchImages(valid, cachePolicy, cap, signal);
             if (mountedRef.current && !signal.aborted) {
               if (ok) {
                 setError(null);
@@ -125,7 +142,7 @@ export function useImagePreloader(options: UseImagePreloaderOptions = {}) {
         );
       });
     },
-    [delay, priority, cachePolicy, concurrency, enabled, onComplete, onError]
+    [delay, priority, cachePolicy, concurrency, batchLimit, enabled, onComplete, onError]
   );
 
   return { prefetch, isPreloading, error };

@@ -24,6 +24,7 @@ import { PAYWALL_RESULT } from "react-native-purchases-ui";
 import { getInstallAnchor, type InstallAnchor } from "~/lib/install-anchor";
 import { activePro, PRO_ENTITLEMENT_ID } from "~/utils/pro-entitlement";
 import { arePaywallsEnabled } from "~/utils/paywall-flags";
+import { homeMilestone } from "./home-metrics";
 
 /** Must match RevenueCat dashboard entitlement id + ENTITLEMENT_IDENTIFIER in subscription-utils. */
 export const FUNNEL_ENTITLEMENT_ID = PRO_ENTITLEMENT_ID;
@@ -347,6 +348,9 @@ export function emitFunnelEvent(
     return null;
   }
 
+  if (type === "first_cook_started" || type === "trial_started" || type === "paid_converted") {
+    homeMilestone(type);
+  }
   // (a) Sentry: lightweight signals as breadcrumbs, terminal steps as messages.
   try {
     sendToSentry(event);

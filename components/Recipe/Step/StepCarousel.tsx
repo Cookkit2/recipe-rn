@@ -8,15 +8,10 @@ import { Extrapolation, interpolate } from "react-native-reanimated";
 
 interface StepCarouselProps {
   recipeId: string;
-  onOpenAddTimerDialog: () => void;
   containerWidth?: number;
 }
 
-export default function StepCarousel({
-  recipeId,
-  onOpenAddTimerDialog,
-  containerWidth,
-}: StepCarouselProps) {
+export default function StepCarousel({ recipeId, containerWidth }: StepCarouselProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { setCurrentStep, stepPages, carouselRef, progress, currentStep } = useRecipeSteps();
@@ -70,7 +65,6 @@ export default function StepCarousel({
           )}
         />
       </View>
-      {/* <StepTimer onOpenAddTimerDialog={onOpenAddTimerDialog} /> */}
     </View>
   );
 }

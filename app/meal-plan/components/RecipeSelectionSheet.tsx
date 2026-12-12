@@ -24,7 +24,11 @@ export function RecipeSelectionSheet({
   if (!isOpen) return null;
 
   return (
-    <View className="absolute inset-x-0 bottom-0 top-0 bg-background/80">
+    <View
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
+      className="absolute inset-x-0 bottom-0 top-0 bg-background/80"
+    >
       <View className="absolute bottom-0 left-0 right-0 max-h-[70%] bg-background rounded-t-3xl border-t border-border/20 shadow-2xl">
         {/* Handle Bar */}
         <View className="items-center pt-3 pb-1">
@@ -33,13 +37,13 @@ export function RecipeSelectionSheet({
 
         {/* Header */}
         <View className="flex-row items-center justify-between px-6 py-3 border-b border-border/10">
-          <View>
+          <View className="flex-1">
             <H3 className="font-bowlby-one">Select Recipe</H3>
             <P className="text-xs text-muted-foreground">{targetLabel}</P>
           </View>
           <Pressable
             onPress={onClose}
-            className="p-2 active:opacity-70"
+            className="min-h-11 min-w-11 justify-center p-2 active:opacity-70"
             accessibilityRole="button"
             accessibilityLabel="Close recipe selection"
           >

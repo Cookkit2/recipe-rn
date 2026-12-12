@@ -1,4 +1,5 @@
 import { useAuthState } from "~/auth";
+import { homeMilestone } from "~/lib/analytics/home-metrics";
 import { Modal as PhotoModal, Pressable as PhotoDismiss } from "react-native";
 import { Image as ReviewPhoto } from "expo-image";
 import { useRecipeLoadingGlow } from "~/components/Recipe/Loading/RecipeLoadingGlowProvider";
@@ -87,6 +88,9 @@ export default function RecipeDetails() {
 function RecipeDetailsScreen() {
   const { recipeId } = useLocalSearchParams<{ recipeId: string }>();
   const { data: recipe, isLoading, error, refetch, isRefetching } = useRecipe(recipeId);
+  useEffect(() => {
+    if (recipe && !isLoading && !error) homeMilestone("recipe_viewed");
+  }, [recipe, isLoading, error]);
 
   const handleRefresh = useCallback(() => {
     void refetch();

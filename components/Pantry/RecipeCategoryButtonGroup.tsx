@@ -36,10 +36,14 @@ const RECIPE_TAGS: {
   },
 ];
 
-export default function RecipeCategoryButtonGroup() {
+export default function RecipeCategoryButtonGroup({
+  standalone = false,
+}: {
+  standalone?: boolean;
+}) {
   const { isDualPane } = useFoldableLayout();
 
-  if (isDualPane) {
+  if (isDualPane || standalone) {
     return (
       <View className="flex-row items-center pb-3 pl-3 pr-3">
         <ScrollView
@@ -178,6 +182,7 @@ const DualPaneChipButton = React.memo(function DualPaneChipButton({
       )}
       onPress={() => updateRecipeTag(tag)}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityHint={`Filter by ${label}`}
       accessibilityState={{ selected: isSelected }}
     >
@@ -225,6 +230,7 @@ const SegmentedButton = React.memo(function SegmentedButton({
         startTransition(() => snapToExpanded());
       }}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityHint={`Filter by ${label}`}
       accessibilityState={{ selected: selectedRecipeTags.includes(tag) }}
     >

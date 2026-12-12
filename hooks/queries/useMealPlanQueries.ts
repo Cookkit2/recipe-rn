@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { homeMilestone } from "~/lib/analytics/home-metrics";
 import { useMealPlanCalendar } from "~/store/MealPlanCalendarContext";
 import { normalizeGroceryIngredientName } from "~/utils/grocery-ingredient-name";
 import { localDateKey } from "~/utils/meal-plan-calendar";
@@ -130,6 +131,7 @@ export function useAddToMealPlan() {
       date?: Date;
       mealSlot?: string;
     }) => mealPlanApi.addToPlan(recipeId, servings, date ?? selectedDate, mealSlot),
+    onSuccess: () => homeMilestone("plan_added"),
     onMutate: async ({ recipeId }) => {
       // Cancel outgoing queries for this specific recipe
       await queryClient.cancelQueries({

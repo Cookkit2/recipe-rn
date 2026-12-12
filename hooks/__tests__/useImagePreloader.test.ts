@@ -2,6 +2,10 @@ import { renderHook, act } from "@testing-library/react-native";
 import { useImagePreloader } from "../useImagePreloader";
 import { Image } from "expo-image";
 import { log } from "~/utils/logger";
+import { onlineManager } from "@tanstack/react-query";
+import { resolveImageCacheTier } from "~/lib/image-cache";
+
+jest.mock("~/lib/image-cache", () => ({ resolveImageCacheTier: jest.fn(() => "mid") }));
 
 jest.mock("~/utils/logger", () => ({ log: { warn: jest.fn() } }));
 
@@ -18,7 +22,44 @@ describe("useImagePreloader", () => {
   });
 
   afterEach(() => {
+    onlineManager.setOnline(true);
     jest.useRealTimers();
+  });
+
+  it("drops queued requests on disconnect and accepts new work after reconnect", async () => {
+    const { result } = await renderHook(() => useImagePreloader());
+    await act(async () => {
+      const pending = result.current.prefetch("https://example.com/queued");
+      onlineManager.setOnline(false);
+      await result.current.prefetch("https://example.com/offline");
+      onlineManager.setOnline(true);
+      jest.runAllTimers();
+      await pending;
+    });
+    expect(result.current.isPreloading).toBe(false);
+    expect(Image.prefetch).not.toHaveBeenCalled();
+    await act(async () => {
+      const pending = result.current.prefetch("https://example.com/online");
+      jest.runAllTimers();
+      expect(await pending).toBe(true);
+    });
+    expect(Image.prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("limits speculative downloads on low-memory devices", async () => {
+    jest.mocked(resolveImageCacheTier).mockReturnValueOnce("low");
+    const { result } = await renderHook(() => useImagePreloader());
+    await act(async () => {
+      const pending = result.current.prefetch([
+        "https://example.com/1",
+        "https://example.com/2",
+        "https://example.com/3",
+      ]);
+      jest.runAllTimers();
+      await pending;
+    });
+    expect(Image.prefetch).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(Image.prefetch).mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   it("filters out insecure http URLs", async () => {

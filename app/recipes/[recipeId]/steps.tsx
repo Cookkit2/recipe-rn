@@ -1,9 +1,9 @@
 import { storage } from "~/data";
 import { AHA_SCREEN_SEEN_KEY } from "~/constants/storage-keys";
 import { emitFirstCookStarted } from "~/lib/analytics/funnel-events";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useKeepAwake } from "expo-keep-awake";
 import { RecipeStepsProvider } from "~/store/RecipeStepsContext";
 import type { RecipeIngredient, RecipeStep } from "~/types/Recipe";
@@ -17,10 +17,14 @@ import type { Recipe } from "~/types/Recipe";
 import { databaseFacade } from "~/data/db/DatabaseFacade";
 import { useTailoredRecipe } from "~/hooks/useTailoredRecipe";
 import { useRecipeStepPages, type StepPageData } from "~/hooks/useRecipeStepPages";
-import AddTimerDialog from "~/components/Timer/AddTimerDialog";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 import { IngredientsContent } from "~/components/Recipe/Step/IngredientContent";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+function CookingWakeLock() {
+  useKeepAwake();
+  return null;
+}
 
 export default function RecipeSteps() {
   const { recipeId, tailored, tailoredId } = useLocalSearchParams<{
@@ -31,18 +35,13 @@ export default function RecipeSteps() {
   const { data: recipe, isLoading, error } = useRecipe(recipeId);
   const isTailored = tailored === "1";
   const { tailoredRecipe } = useTailoredRecipe(isTailored, tailoredId, recipeId, recipe);
-  const [isAddTimerDialogOpen, setIsAddTimerDialogOpen] = useState(false);
+  const focused = useIsFocused();
   const { left, right } = useSafeAreaInsets();
   const { width, isDualPane, hingeGutter } = useFoldableLayout();
   const safeContentWidth = Math.max(1, width - left - right);
   const safePaneWidth = isDualPane
     ? Math.floor((safeContentWidth - hingeGutter) / 2)
     : safeContentWidth;
-
-  // Keep the display awake while the cook is actively on this screen.
-  // useKeepAwake activates on mount and releases on unmount, so the screen
-  // only stays awake on the cooking surface (not pantry/profile/etc).
-  useKeepAwake("cooking-screen");
 
   const activeRecipe = tailoredRecipe || recipe;
 
@@ -58,6 +57,7 @@ export default function RecipeSteps() {
 
   useEffect(() => {
     if (
+      !focused ||
       !activeRecipe ||
       !stepPages.length ||
       isLoading ||
@@ -68,7 +68,7 @@ export default function RecipeSteps() {
     storage.set("cooking:first_started", true);
     storage.set(AHA_SCREEN_SEEN_KEY, true);
     emitFirstCookStarted(recipeId);
-  }, [activeRecipe, stepPages.length, isLoading, error, recipeId]);
+  }, [focused, activeRecipe, stepPages.length, isLoading, error, recipeId]);
 
   // Loading state
   if (isLoading && !tailoredRecipe) {
@@ -101,6 +101,7 @@ export default function RecipeSteps() {
 
   return (
     <RecipeStepsProvider stepPages={stepPages} recipe={activeRecipe} baseRecipeId={recipeId}>
+      {focused && <CookingWakeLock />}
       <View className="flex-1 bg-background" style={{ paddingLeft: left, paddingRight: right }}>
         <StepHeaderBar />
         {isDualPane ? (
@@ -121,29 +122,16 @@ export default function RecipeSteps() {
 
             {/* Right Page: Step Carousel + Voice Controls */}
             <View className="flex-1">
-              <StepCarousel
-                recipeId={recipeId}
-                onOpenAddTimerDialog={() => setIsAddTimerDialogOpen(true)}
-                containerWidth={safePaneWidth}
-              />
+              <StepCarousel recipeId={recipeId} containerWidth={safePaneWidth} />
               <StepBottomBar />
             </View>
           </View>
         ) : (
           <>
-            <StepCarousel
-              recipeId={recipeId}
-              onOpenAddTimerDialog={() => setIsAddTimerDialogOpen(true)}
-              containerWidth={safePaneWidth}
-            />
+            <StepCarousel recipeId={recipeId} containerWidth={safePaneWidth} />
             <StepBottomBar />
           </>
         )}
-        {/* <AddTimerDialog
-          open={isAddTimerDialogOpen}
-          onOpenChange={setIsAddTimerDialogOpen}
-          recipeId={recipeId}
-        /> */}
       </View>
     </RecipeStepsProvider>
   );

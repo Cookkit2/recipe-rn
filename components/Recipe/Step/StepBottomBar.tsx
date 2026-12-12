@@ -6,21 +6,24 @@ import { useRecipeSteps } from "~/store/RecipeStepsContext";
 import TextLoop from "~/components/ui/TextLoop";
 import { useRecipeDetailStore } from "~/store/RecipeDetailContext";
 import { useSpeechRecognition } from "~/hooks/useSpeechRecognition";
-import type { VoiceCommand } from "~/utils/voice-cooking";
-import type { Recipe } from "~/types/Recipe";
 import { useVoiceCommandHandler } from "~/hooks/useVoiceCommandHandler";
 import { MicButton } from "~/components/VoiceCooking/MicButton";
 import { useVoiceGuidedSteps } from "~/hooks/useVoiceGuidedSteps";
 
 import type { RecipeStep } from "~/types/Recipe";
-import { useTimer } from "~/store/TimerContext";
 
 export default function StepBottomBar() {
   const { bottom } = useSafeAreaInsets();
-  const { goToNextStep, goToPreviousStep, loopRef, currentStep, stepPages, recipe } =
-    useRecipeSteps();
+  const {
+    goToNextStep,
+    goToPreviousStep,
+    isCompletingRecipe,
+    loopRef,
+    currentStep,
+    stepPages,
+    recipe,
+  } = useRecipeSteps();
   const { servings } = useRecipeDetailStore();
-  const { createTimer, timers, cancelTimer } = useTimer();
 
   const voiceGuidedSteps = useVoiceGuidedSteps({
     currentStep,
@@ -65,6 +68,8 @@ export default function StepBottomBar() {
 
         <Button
           size="lg"
+          disabled={isCompletingRecipe}
+          accessibilityLabel={currentStep === stepPages.length - 1 ? "Finish" : "Continue"}
           onPress={() => goToNextStep(servings)}
           className="bg-foreground/80"
           containerClassName={"flex-1"}

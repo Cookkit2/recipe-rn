@@ -22,6 +22,8 @@ export function SearchEntrance({
       testID="search-pull-entrance"
       collapsable={false}
       pointerEvents={interactive ? "auto" : "none"}
+      accessibilityElementsHidden={!interactive}
+      importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
       style={[{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }, style]}
     >
       {children}

@@ -33,11 +33,12 @@ export default function RecipeLists({
   presentation = "grid",
 }: {
   active?: boolean;
-  presentation?: "grid" | "featured";
+  presentation?: "grid" | "featured" | "discover";
 }) {
   const { bottom } = useSafeAreaInsets();
   const { isDualPane, gridColumns, dualPaneGridColumns } = useFoldableLayout();
   const featured = presentation === "featured";
+  const standalone = presentation !== "grid";
   const [featuredViewport, setFeaturedViewport] = useState({ width: 0, height: 0 });
   const measureFeaturedViewport = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -51,7 +52,7 @@ export default function RecipeLists({
     featuredViewport.width > 0 && featuredViewport.height > 0
       ? Math.min((featuredViewport.width - 48) / 1.6, Math.max(100, featuredViewport.height * 0.5))
       : undefined;
-  const numColumns = featured ? 2 : isDualPane ? dualPaneGridColumns : gridColumns;
+  const numColumns = standalone ? 2 : isDualPane ? dualPaneGridColumns : gridColumns;
   const { selectedRecipeTags } = useRecipeStore();
   const scrollY = useSharedValue(0);
   const { prefetch } = useImagePreloader({ priority: "low", delay: 50, enabled: active });
@@ -250,10 +251,10 @@ export default function RecipeLists({
         recipe={item.recipe}
         completionPercentage={item.completionPercentage}
         matchCategory={item.matchCategory}
-        presentation={featured ? "compact" : "standard"}
+        presentation={standalone ? "compact" : "standard"}
       />
     ),
-    [featured]
+    [standalone]
   );
 
   const ITEM_HEIGHT = 270;
@@ -301,7 +302,7 @@ export default function RecipeLists({
             left: 12,
             right: 12,
             top: isDualPane ? 0 : 8,
-            bottom: featured ? 16 : bottom + 16,
+            bottom: standalone ? 16 : bottom + 16,
           }}
           data={gridData}
           renderItem={renderRecipeItem}

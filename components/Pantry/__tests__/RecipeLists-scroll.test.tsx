@@ -139,3 +139,16 @@ it("loads more and prefetches from visible item indices rather than estimated sc
     jest.useRealTimers();
   }
 });
+
+it("keeps every Discover result in a themed two-column grid with no Duo hero", async () => {
+  const screen = await render(<RecipeLists presentation="discover" />);
+  const list = screen.getByTestId("recipes");
+  expect(
+    list.props.data.map((entry: (typeof recommendations.recipes)[number]) => entry.recipe.id)
+  ).toEqual([1, 2, 3, 4]);
+  expect(list.props.numColumns).toBe(2);
+  expect(list.props.renderItem({ item: list.props.data[0], index: 0 }).props.presentation).toBe(
+    "compact"
+  );
+  expect(list.props.contentPadding.bottom).toBe(16);
+});

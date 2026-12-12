@@ -28,5 +28,5 @@ create policy cookbook_unpublish on public.household_recipes for delete to authe
 
 insert into public.feature_flags(key,enabled) values
  ('ai_meal_plan',true),('onboarding_aha',true),('home_cook_tonight',false),('on_device_ai',false),
- ('annual_default',false),('long_trial',false),('harder_paywall',false)
+ ('home_tabs',false),('annual_default',false),('long_trial',false),('harder_paywall',false)
 on conflict (key) do nothing;

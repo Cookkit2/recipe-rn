@@ -24,6 +24,10 @@ import { log } from "~/utils/logger";
 import { toast } from "sonner-native";
 
 export default function MealPlanPage() {
+  return <MealPlanContent />;
+}
+
+export function MealPlanContent({ embedded = false }: { embedded?: boolean }) {
   const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
   const colors = useColors();
@@ -46,6 +50,9 @@ export default function MealPlanPage() {
   const updateMeal = update.mutateAsync;
 
   useFocusEffect(useCallback(() => cancelMealDrag, [cancelMealDrag]));
+  React.useEffect(() => {
+    if (embedded) return () => updateRecipeSheetOpen(false);
+  }, [embedded, updateRecipeSheetOpen]);
 
   // "Plan my week" auto-generation (#727, MVP). Dark-launched behind a feature
   // flag so it can be rolled back without a release. Defaults to disabled while
@@ -145,38 +152,66 @@ export default function MealPlanPage() {
 
   return (
     <View className="flex-1 bg-background" style={horizontalInsets}>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          headerTransparent: false,
-          headerLargeTitleEnabled: false,
-          headerShadowVisible: false,
-          headerStyle: { backgroundColor: colors.background },
-          contentStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.foreground,
-          headerTitle: "Meal Plan",
-          headerTitleStyle: { fontFamily: "BowlbyOne-Regular" },
-          headerLeft: () => (
-            <Button
-              variant="ghost"
-              size="icon"
-              accessibilityLabel="Back"
-              onPress={() => router.back()}
-            >
-              <ChevronLeftIcon className="text-foreground" size={24} />
-            </Button>
-          ),
-        }}
-      />
+      {!embedded && (
+        <Stack.Screen
+          options={{
+            headerShown: true,
+            headerTransparent: false,
+            headerLargeTitleEnabled: false,
+            headerShadowVisible: false,
+            headerStyle: { backgroundColor: colors.background },
+            contentStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.foreground,
+            headerTitle: "Meal Plan",
+            headerTitleStyle: { fontFamily: "BowlbyOne-Regular" },
+            headerLeft: () => (
+              <Button
+                variant="ghost"
+                size="icon"
+                accessibilityLabel="Back"
+                onPress={() => router.back()}
+              >
+                <ChevronLeftIcon className="text-foreground" size={24} />
+              </Button>
+            ),
+          }}
+        />
+      )}
 
-      <MealPlanHeaderRight
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        aiMealPlanEnabled={aiMealPlanEnabled}
-        isFlagLoading={isFlagLoading}
-        isPendingGeneration={generateWeekPlan.isPending}
-        onPlanMyWeek={openPlanner}
-      />
+      {embedded ? (
+        <View className="flex-row flex-wrap items-center gap-2 px-4 pb-2">
+          {(["week", "month"] as const).map((mode) => (
+            <Button
+              key={mode}
+              variant={viewMode === mode ? "secondary" : "ghost"}
+              accessibilityLabel={mode === "week" ? "Week" : "Month"}
+              accessibilityState={{ selected: viewMode === mode }}
+              onPress={() => setViewMode(mode)}
+            >
+              <P>{mode === "week" ? "Week" : "Month"}</P>
+            </Button>
+          ))}
+          {aiMealPlanEnabled && !isFlagLoading && (
+            <Button
+              variant="outline"
+              accessibilityLabel="Plan my week"
+              disabled={generateWeekPlan.isPending}
+              onPress={openPlanner}
+            >
+              <P>Plan my week</P>
+            </Button>
+          )}
+        </View>
+      ) : (
+        <MealPlanHeaderRight
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          aiMealPlanEnabled={aiMealPlanEnabled}
+          isFlagLoading={isFlagLoading}
+          isPendingGeneration={generateWeekPlan.isPending}
+          onPlanMyWeek={openPlanner}
+        />
+      )}
       {viewMode === "month" ? (
         <View className="flex-row items-center justify-between px-5 py-3">
           <Button
@@ -216,7 +251,7 @@ export default function MealPlanPage() {
           }}
         />
       )}
-      {aiMealPlanEnabled && !isFlagLoading && Platform.OS !== "ios" && (
+      {!embedded && aiMealPlanEnabled && !isFlagLoading && Platform.OS !== "ios" && (
         <Button variant="secondary" onPress={openPlanner}>
           <P>Plan my week</P>
         </Button>
