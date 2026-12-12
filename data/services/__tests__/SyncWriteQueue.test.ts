@@ -210,3 +210,17 @@ describe("catalog identity queue persistence", () => {
     expect(new SyncWriteQueue(storage).size()).toBe(0);
   });
 });
+
+it("keeps concurrent edits during reconnect and forgets only the departed household", async () => {
+  const q = new SyncWriteQueue(makeMemoryStorage());
+  const row = { household_id: "a", id: "1", name: "Eggs" };
+  q.enqueue("a", [row]);
+  await q.drain("a", async () => {
+    q.enqueue("a", [{ ...row, quantity: 3 }]);
+    q.enqueue("b", [{ ...row, household_id: "b" }]);
+  });
+  expect(q.pendingFor("a")[0]?.rows[0]?.quantity).toBe(3);
+  q.forgetHousehold("a");
+  expect(q.pendingFor("a")).toHaveLength(0);
+  expect(q.pendingFor("b")).toHaveLength(1);
+});

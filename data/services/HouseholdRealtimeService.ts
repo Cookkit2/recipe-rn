@@ -1,3 +1,4 @@
+import { useHouseholdStore } from "~/store/HouseholdStore";
 import { supabase } from "~/lib/supabase/supabase-client";
 import { database } from "~/data/db/database";
 import { Q } from "@nozbe/watermelondb";
@@ -10,6 +11,9 @@ type RealtimeChannel = import("@supabase/supabase-js").RealtimeChannel;
 export class HouseholdRealtimeService {
   private channel: RealtimeChannel | null = null;
   private householdSupabaseId: string | null = null;
+
+  onReconnect?: () => void;
+  onChange?: () => void;
 
   subscribe(householdSupabaseId: string): void {
     if (!supabase) {
@@ -41,11 +45,12 @@ export class HouseholdRealtimeService {
         (payload) => {
           const { eventType, new: newRecord, old: oldRecord } = payload;
 
-          // Ignore own changes
-          const recordUserId =
-            (newRecord as any)?.added_by_user_id ?? (oldRecord as any)?.added_by_user_id;
-          if (recordUserId === userId) return;
-
+          // The original contributor isn't necessarily the last editor.
+          if (
+            this.householdSupabaseId !== householdSupabaseId ||
+            useAuthStore.getState().user?.id !== userId
+          )
+            return;
           switch (eventType) {
             case "INSERT":
               this.handleInsert(newRecord as any);
@@ -60,6 +65,8 @@ export class HouseholdRealtimeService {
         }
       )
       .subscribe((status) => {
+        if (status === "SUBSCRIBED" && this.householdSupabaseId === householdSupabaseId)
+          this.onReconnect?.();
         log.info(`HouseholdRealtime: ${status} for household ${householdSupabaseId}`);
       });
 
@@ -102,6 +109,8 @@ export class HouseholdRealtimeService {
         await (stockCollection as any).create((r: any) => {
           r.supabaseId = record.id;
           r.name = record.name;
+          if ("updated_at" in record && typeof record.updated_at === "string")
+            r.updatedAt = new Date(record.updated_at);
           if (record.base_ingredient_id !== undefined) {
             r.baseIngredientId = record.base_ingredient_id;
           }
@@ -117,6 +126,7 @@ export class HouseholdRealtimeService {
         });
       });
 
+      this.onChange?.();
       log.info(`HouseholdRealtime: inserted stock item ${record.id}`);
     } catch (error) {
       log.error("HouseholdRealtime: failed to handle INSERT", error);
@@ -162,9 +172,20 @@ export class HouseholdRealtimeService {
         return;
       }
 
+      const state = useHouseholdStore.getState();
+      if (
+        state.lastSyncedAt &&
+        localUpdatedAt > state.lastSyncedAt &&
+        (existing as any).quantity !== record.quantity
+      ) {
+        state.setConflict(
+          "A newer household edit replaced your change to " + (existing as any).name + "."
+        );
+      }
       await database.write(async () => {
         await (existing as any).update((r: any) => {
           r.name = record.name;
+          r.updatedAt = new Date(remoteUpdatedAt);
           if (record.base_ingredient_id !== undefined) {
             r.baseIngredientId = record.base_ingredient_id;
           }
@@ -180,6 +201,7 @@ export class HouseholdRealtimeService {
         });
       });
 
+      this.onChange?.();
       log.info(`HouseholdRealtime: updated stock item ${record.id}`);
     } catch (error) {
       log.error("HouseholdRealtime: failed to handle UPDATE", error);
@@ -211,6 +233,7 @@ export class HouseholdRealtimeService {
         await (existing as any).markAsDeleted();
       });
 
+      this.onChange?.();
       log.info(`HouseholdRealtime: soft-deleted stock item ${record.id}`);
     } catch (error) {
       log.error("HouseholdRealtime: failed to handle DELETE", error);

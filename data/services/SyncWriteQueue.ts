@@ -13,22 +13,13 @@ import { withRetryBackoff } from "~/utils/withRetryBackoff";
  * (MMKV-backed via `StorageFactory`) and retries them with exponential backoff
  * + jitter (`withRetryBackoff`), so a transient failure no longer drops data.
  *
- * Scope (deliberately thin): this is *not* a new sync engine. It only serializes
- * the payloads `pushLocalChanges` already builds and replays them through the
- * existing `householdApi.upsertSharedStock` path. Drain is triggered by the
- * existing `syncHousehold()` call (which already runs on app foreground /
- * household open) rather than a separate connectivity listener — adding
- * `@react-native-community/netinfo` (a new native dep) was flagged as risky in
- * the issue's Risks section and is left for a follow-up; the queue still drains
- * the next time any sync runs.
- *
- * Queue replay uses the existing upsert path, which has no server LWW guard.
- * The pull path's timestamp guard protects local writes only; it cannot prevent
- * an older queued push from overwriting a newer server row.
+ * Foreground and realtime reconnects trigger retries. Drain commits by
+ * payload ID so edits queued during an in-flight request survive.
  */
 
 const QUEUE_STORAGE_KEY = "household_sync_write_queue_v1";
 const MAX_RETRIES_PER_DRAIN = 4;
+let queueSequence = 0;
 /** After this many cumulative failures, dead-letter (drop + log) the payload. */
 const MAX_DEAD_LETTER_FAILURES = 12;
 
@@ -73,7 +64,7 @@ export class SyncWriteQueue {
     if (rows.length === 0 || !rows.every((row) => isSharedStockWrite(row, householdId))) return;
     const queue = this.readQueue();
     queue.push({
-      id: `${Date.now()}-${Crypto.randomUUID()}`,
+      id: `${Date.now()}-${queueSequence++}-${Crypto.randomUUID()}`,
       householdId,
       rows,
       failures: 0,
@@ -83,6 +74,10 @@ export class SyncWriteQueue {
     if (__DEV__) {
       log.info(`[sync-write-queue] enqueued ${rows.length} rows for ${householdId}`);
     }
+  }
+
+  forgetHousehold(id: string) {
+    this.writeQueue(this.readQueue().filter((row) => row.householdId !== id));
   }
 
   /** Number of pending payloads (across all households). */
@@ -144,10 +139,15 @@ export class SyncWriteQueue {
       }
     }
 
-    // Keep payloads belonging to OTHER households untouched, plus any
-    // not-yet-dead-lettered payloads for this household that failed this drain.
-    const others = queue.filter((p) => p.householdId !== householdId);
-    this.writeQueue([...others, ...remaining]);
+    const processed = new Set(mine.map((row) => row.id));
+    const current = this.readQueue();
+    const retained = new Set(
+      current.filter((row) => row.householdId === householdId).map((row) => row.id)
+    );
+    this.writeQueue([
+      ...remaining.filter((row) => retained.has(row.id)),
+      ...current.filter((row) => row.householdId !== householdId || !processed.has(row.id)),
+    ]);
 
     return drained;
   }

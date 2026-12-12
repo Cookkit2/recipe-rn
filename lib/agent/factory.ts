@@ -1,3 +1,4 @@
+import { LocalCookingAgent } from "./LocalCookingAgent";
 import { AgentUnavailableError, type AgentKind, type CookingAgent } from "./types";
 import { NebiusCookingAgent, type NebiusCookingAgentOptions } from "./NebiusCookingAgent";
 
@@ -7,7 +8,7 @@ export interface CreateCookingAgentOptions extends Partial<NebiusCookingAgentOpt
 
 /**
  * Picks the cooking agent implementation.
- * `local` is reserved for a future on-device model; nothing in the repo implements one today.
+ * Local agents only receive read-only data methods.
  */
 export function createCookingAgent(options: CreateCookingAgentOptions = {}): CookingAgent {
   const kind = options.kind ?? "nebius";
@@ -24,9 +25,9 @@ export function createCookingAgent(options: CreateCookingAgentOptions = {}): Coo
       });
     }
     case "local":
-      throw new AgentUnavailableError(
-        "No on-device cooking agent is installed. A local provider can implement CookingAgent later."
-      );
+      if (!options.data)
+        throw new AgentUnavailableError("Local cooking needs an offline data client.");
+      return new LocalCookingAgent(options.data);
     default: {
       const unknownKind: never = kind;
       throw new AgentUnavailableError(`Unknown cooking agent: ${String(unknownKind)}`);

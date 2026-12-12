@@ -23,22 +23,24 @@ import type {
 } from "~/types/Review";
 
 export function useRecipeReviewsAndTips(recipeId: string) {
-  const { enabled: reviewsEnabled } = useFeatureFlag("ratings_and_reviews");
+  const { enabled } = useFeatureFlag("ratings_and_reviews");
+  const reviewsEnabled = enabled && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(recipeId);
+  const catalogId = reviewsEnabled ? recipeId : "";
   const [reviewSort, setReviewSort] = useState<ReviewSortOption>("newest");
   const [reviewModalVisible, setReviewModalVisible] = useState(false);
   const [editingReview, setEditingReview] = useState<ReviewWithAuthor | null>(null);
   const [tipModalVisible, setTipModalVisible] = useState(false);
   const [editingTip, setEditingTip] = useState<TipWithAuthor | null>(null);
 
-  const { data: reviewSummary } = useRecipeReviewSummary(recipeId);
+  const { data: reviewSummary } = useRecipeReviewSummary(catalogId);
   const {
     data: reviewsData,
     fetchNextPage: fetchMoreReviews,
     hasNextPage: hasMoreReviews,
     isFetchingNextPage: isFetchingMoreReviews,
-  } = useRecipeReviews(recipeId, reviewSort);
-  const { data: userReview } = useUserReview(recipeId);
-  const { data: tips } = useRecipeTips(recipeId);
+  } = useRecipeReviews(catalogId, reviewSort);
+  const { data: userReview } = useUserReview(catalogId);
+  const { data: tips } = useRecipeTips(catalogId);
 
   const createReview = useCreateReview();
   const updateReview = useUpdateReview();

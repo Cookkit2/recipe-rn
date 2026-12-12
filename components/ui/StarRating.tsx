@@ -41,10 +41,15 @@ export default function StarRating({
             <Pressable
               key={starValue}
               onPress={() => onRatingChange?.(starValue)}
-              hitSlop={4}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Rate ${starValue} stars`}
-              accessibilityState={{ checked: isFilled }}
+              accessibilityState={{ selected: starValue === Math.round(rating) }}
             >
               {star}
             </Pressable>

@@ -41,6 +41,7 @@ jest.mock("@nozbe/watermelondb", () => ({
   },
 }));
 
+import { useHouseholdStore } from "~/store/HouseholdStore";
 import { HouseholdSyncService } from "../HouseholdSyncService";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
 import { database as mockDb } from "~/data/db/database";
@@ -379,4 +380,29 @@ describe("legacy null catalog reference upload", () => {
       (householdApi.upsertSharedStock as jest.Mock).mock.calls[0][0][0].base_ingredient_id
     ).toBeNull();
   });
+});
+
+it("does not replay a stale offline quantity and informs the member when the newer edit wins", async () => {
+  jest.clearAllMocks();
+  const local = makeStockRow({ quantity: 4 });
+  stockCollection.fetch.mockResolvedValue([local]);
+  (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
+    {
+      id: "stock-1",
+      quantity: 2,
+      name: "Milk",
+      updated_at: "2024-03-01T00:00:00Z",
+      household_id: "household-1",
+    },
+  ]);
+  const queue = makeMockQueue();
+  queue.drain.mockImplementation(async (_id, write) =>
+    write([{ id: "stock-1", quantity: 4, updated_at: "2024-02-01T00:00:00Z" }])
+  );
+  const service = new HouseholdSyncService(queue as any);
+  await Promise.all([service.syncHousehold("household-1"), service.syncHousehold("household-1")]);
+  expect(queue.drain).toHaveBeenCalledTimes(1);
+  expect(householdApi.upsertSharedStock).not.toHaveBeenCalled();
+  expect(useHouseholdStore.getState().conflict).toContain("Milk");
+  expect(local.quantity).toBe(2);
 });

@@ -230,44 +230,63 @@ export class MealPlanRepository extends BaseRepository<MealPlan> {
   // Batch upsert meal plans
   async batchUpsert(
     creates: MealPlanData[],
-    updates: { record: MealPlan; servings: number }[]
+    updates: { record: MealPlan; servings: number }[],
+    generatedWeek?: { start: Date; end: Date }
   ): Promise<MealPlan[]> {
     const batchOps: import("@nozbe/watermelondb").Model[] = [];
 
-    // Prepare creates
-    for (const data of creates) {
-      if (!data.recipeId) continue;
-
-      const preparedCreate = this.collection.prepareCreate((record) => {
-        record.recipeId = data.recipeId;
-        record.servings = data.servings;
-        const defaultDate = new Date();
-        defaultDate.setHours(0, 0, 0, 0);
-        record.date = data.date ?? defaultDate;
-        record.mealSlot = data.mealSlot ?? "dinner";
-        if (data.templateId !== undefined) {
-          record.templateId = data.templateId;
+    // A user may have edited the calendar or removed a recipe while AI was working.
+    return database.write(async () => {
+      if (generatedWeek) {
+        const current = await this.getByDateRange(generatedWeek.start, generatedWeek.end);
+        const ids = [...new Set(creates.map((row) => row.recipeId))];
+        const count = ids.length
+          ? await database
+              .get("recipe")
+              .query(Q.where("id", Q.oneOf(ids)))
+              .fetchCount()
+          : 0;
+        if (
+          count !== ids.length ||
+          creates.some((row) =>
+            current.some(
+              (other) =>
+                other.mealSlot === row.mealSlot &&
+                other.date.toDateString() === row.date?.toDateString()
+            )
+          )
+        ) {
+          throw new Error("Your recipes or meal plan changed. Please plan again.");
         }
-      });
-      batchOps.push(preparedCreate);
-    }
+      }
+      // Prepare creates
+      for (const data of creates) {
+        if (!data.recipeId) continue;
 
-    // Prepare updates
-    for (const { record, servings } of updates) {
-      const preparedUpdate = record.prepareUpdate((r) => {
-        r.servings = servings;
-      });
-      batchOps.push(preparedUpdate);
-    }
+        const preparedCreate = this.collection.prepareCreate((record) => {
+          record.recipeId = data.recipeId;
+          record.servings = data.servings;
+          const defaultDate = new Date();
+          defaultDate.setHours(0, 0, 0, 0);
+          record.date = data.date ?? defaultDate;
+          record.mealSlot = data.mealSlot ?? "dinner";
+          if (data.templateId !== undefined) {
+            record.templateId = data.templateId;
+          }
+        });
+        batchOps.push(preparedCreate);
+      }
 
-    if (batchOps.length === 0) return [];
+      // Prepare updates
+      for (const { record, servings } of updates) {
+        const preparedUpdate = record.prepareUpdate((r) => {
+          r.servings = servings;
+        });
+        batchOps.push(preparedUpdate);
+      }
 
-    await database.write(async () => {
-      await database.batch(batchOps);
+      if (batchOps.length) await database.batch(batchOps);
+      return [];
     });
-
-    // We can't easily return the exact records created since they are just instances,
-    // but returning an empty array or something is fine since the API doesn't use the return value
-    return [];
   }
 }

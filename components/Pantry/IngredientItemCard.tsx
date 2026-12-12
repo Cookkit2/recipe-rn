@@ -42,6 +42,9 @@ const IngredientItemCard = ({
       <Link href={`/ingredient/${item.id}`} asChild>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={[item.name, item.quantity, item.unit]
+            .filter((v) => v != null)
+            .join(" ")}
           accessibilityHint={`View details for ${item.name}`}
           onPress={debouncedPress}
           onPressIn={() => {

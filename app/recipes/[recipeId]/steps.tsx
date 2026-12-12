@@ -1,3 +1,6 @@
+import { storage } from "~/data";
+import { AHA_SCREEN_SEEN_KEY } from "~/constants/storage-keys";
+import { emitFirstCookStarted } from "~/lib/analytics/funnel-events";
 import React, { useEffect, useMemo, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -52,6 +55,20 @@ export default function RecipeSteps() {
     () => (isDualPane ? allStepPages.filter((page) => page.type !== "ingredients") : allStepPages),
     [allStepPages, isDualPane]
   );
+
+  useEffect(() => {
+    if (
+      !activeRecipe ||
+      !stepPages.length ||
+      isLoading ||
+      error ||
+      storage.get<boolean>("cooking:first_started")
+    )
+      return;
+    storage.set("cooking:first_started", true);
+    storage.set(AHA_SCREEN_SEEN_KEY, true);
+    emitFirstCookStarted(recipeId);
+  }, [activeRecipe, stepPages.length, isLoading, error, recipeId]);
 
   // Loading state
   if (isLoading && !tailoredRecipe) {

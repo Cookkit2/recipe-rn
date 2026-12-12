@@ -1,3 +1,5 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useReducer } from "react";
 import { Redirect } from "expo-router";
 import { lazy, Suspense } from "react";
 import { View } from "react-native";
@@ -11,6 +13,12 @@ import { useFirstRunAha } from "~/hooks/useFirstRunAha";
 const AhaScreen = lazy(() => import("~/components/Onboarding/AhaScreen"));
 
 export default function PantryPage() {
+  const [, refresh] = useReducer((value: number) => value + 1, 0);
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [])
+  );
   const onboardingCompleted = IS_E2E ? true : storage.get<boolean>(ONBOARDING_COMPLETED_KEY);
 
   // Dark-launched first-session "aha" surface (issue #720). ADDITIVE: only

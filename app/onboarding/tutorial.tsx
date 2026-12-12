@@ -13,7 +13,7 @@ import { CURVES } from "~/constants/curves";
 import DisplayCards from "~/components/Onboarding/DisplayCards";
 import { useRouter } from "expo-router";
 import { storage } from "~/data";
-import { ONBOARDING_COMPLETED_KEY } from "~/constants/storage-keys";
+import { ONBOARDING_COMPLETED_KEY, AHA_SCREEN_SEEN_KEY } from "~/constants/storage-keys";
 
 // Step data extracted for easier maintenance / localization.
 //
@@ -82,6 +82,7 @@ export default function Tutorial() {
     });
     if (currentStep === TOTAL_STEPS) {
       // Completed onboarding - persist flag and route to main app
+      storage.set(AHA_SCREEN_SEEN_KEY, false);
       storage.set(ONBOARDING_COMPLETED_KEY, true);
       router.replace("/ingredient/create");
     }

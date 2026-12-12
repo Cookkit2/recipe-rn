@@ -1,3 +1,4 @@
+import type MealPlan from "../models/MealPlan";
 import { Q } from "@nozbe/watermelondb";
 import TailoredRecipeMapping from "../models/TailoredRecipeMapping";
 import Recipe, { RecipeType } from "../models/Recipe";
@@ -213,11 +214,22 @@ export class TailoredRecipeMappingRepository extends BaseRepository<TailoredReci
     });
   }
 
+  // Check under the same writer lock as deletion. A calendar entry owns its
+  // recipe even after the pantry cache expires or changes.
+  private async plannedIds(ids: string[]) {
+    const rows = await database
+      .get<MealPlan>("meal_plan")
+      .query(Q.where("recipe_id", Q.oneOf(ids)))
+      .fetch();
+    return new Set(rows.map((row) => row.recipeId));
+  }
+
   /**
    * Delete a tailored recipe and its mapping
    */
   async deleteTailoredRecipe(recipeId: string): Promise<void> {
     await database.write(async () => {
+      if ((await this.plannedIds([recipeId])).has(recipeId)) return;
       // Find and delete the mapping
       const mappings = await this.collection.query(Q.where("recipe_id", recipeId)).fetch();
 
@@ -257,16 +269,18 @@ export class TailoredRecipeMappingRepository extends BaseRepository<TailoredReci
    * Clean up expired mappings and their associated recipes
    */
   async cleanupExpired(): Promise<number> {
-    const expiredMappings = await this.collection
-      .query(Q.where("expiry_datetime", Q.lt(Date.now())))
-      .fetch();
+    return database.write(async () => {
+      const mappings = await this.collection
+        .query(Q.where("expiry_datetime", Q.lt(Date.now())))
+        .fetch();
 
-    if (expiredMappings.length === 0) return 0;
+      if (!mappings.length) return 0;
+      const planned = await this.plannedIds(mappings.map((m) => m.recipeId));
+      const expiredMappings = mappings.filter((m) => !planned.has(m.recipeId));
+      if (expiredMappings.length === 0) return 0;
 
-    const recipeIds = Array.from(new Set(expiredMappings.map((m) => m.recipeId)));
+      const recipeIds = Array.from(new Set(expiredMappings.map((m) => m.recipeId)));
 
-    // Batch all deletions in a single write to avoid nested write deadlocks
-    await database.write(async () => {
       const recipeCollection = database.collections.get<Recipe>("recipe");
 
       // ⚡ Bolt Performance Optimization:
@@ -292,9 +306,8 @@ export class TailoredRecipeMappingRepository extends BaseRepository<TailoredReci
       ];
 
       await database.batch(deletions);
+      return expiredMappings.length;
     });
-
-    return expiredMappings.length;
   }
 
   /**
@@ -304,16 +317,18 @@ export class TailoredRecipeMappingRepository extends BaseRepository<TailoredReci
     const recipeCollection = database.collections.get<Recipe>("recipe");
 
     // Find all tailored recipes that reference this base recipe
-    const tailoredRecipes = await recipeCollection
-      .query(Q.where("type", RecipeType.TAILORED), Q.where("source_url", baseRecipeId))
-      .fetch();
-
-    if (tailoredRecipes.length === 0) return;
-
-    const recipeIds = tailoredRecipes.map((r) => r.id);
-
-    // Batch all deletions in a single write to avoid nested write deadlocks
     await database.write(async () => {
+      const records = await recipeCollection
+        .query(Q.where("type", RecipeType.TAILORED), Q.where("source_url", baseRecipeId))
+        .fetch();
+
+      if (!records.length) return;
+      const planned = await this.plannedIds(records.map((r) => r.id));
+      const tailoredRecipes = records.filter((r) => !planned.has(r.id));
+      if (tailoredRecipes.length === 0) return;
+
+      const recipeIds = tailoredRecipes.map((r) => r.id);
+
       const stepsCollection = database.collections.get<RecipeStep>("recipe_step");
 
       // ⚡ Bolt Performance Optimization:

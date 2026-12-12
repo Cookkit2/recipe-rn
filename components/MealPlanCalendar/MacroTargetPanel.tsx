@@ -168,21 +168,14 @@ export function MacroTargetPanel({
     (field: keyof TargetDraft) => (value: string) => {
       // Restrict to digits / decimals so the numeric keyboard stays sane.
       const sanitized = value.replace(/[^0-9.]/g, "");
-      setDraft((prev) => {
-        const next = { ...prev, [field]: sanitized };
-        const parsed = draftToTarget(next);
-        setTarget(parsed);
-        onTargetChange(parsed);
-        // Persist (even when empty, so a cleared field clears storage).
-        if (isEmpty(parsed)) {
-          storage.set<MacroTarget>(PREF_MACRO_TARGET_KEY, {});
-        } else {
-          storage.set<MacroTarget>(PREF_MACRO_TARGET_KEY, parsed);
-        }
-        return next;
-      });
+      const next = { ...draft, [field]: sanitized };
+      setDraft(next);
+      const parsed = draftToTarget(next);
+      setTarget(parsed);
+      onTargetChange(parsed);
+      storage.set<MacroTarget>(PREF_MACRO_TARGET_KEY, parsed);
     },
-    [onTargetChange]
+    [onTargetChange, draft]
   );
 
   const scale = Math.max(1, planDays);

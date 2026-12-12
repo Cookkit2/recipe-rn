@@ -1,3 +1,4 @@
+import { useHouseholdStore } from "~/store/HouseholdStore";
 import type Stock from "~/data/db/models/Stock";
 import { catalogReferenceField, type SharedStockWrite } from "./householdStockPayload";
 import { Q } from "@nozbe/watermelondb";
@@ -19,47 +20,75 @@ export class HouseholdSyncService {
     this.writeQueue = writeQueue;
   }
 
-  private getLastSyncTimestamp(): number {
+  private inFlight = new Map<string, Promise<void>>();
+  forgetHousehold(id: string) {
+    this.writeQueue.forgetHousehold(id);
+    this.setLastSyncTimestamp(id, 0);
+  }
+  private getLastSyncTimestamp(id: string): number {
     try {
       const storage = StorageFactory.getInstance();
-      return Number(storage.getString("household_last_sync_timestamp") ?? "0");
+      return Number(storage.getString(`${LAST_SYNC_KEY}:${id}`) ?? "0");
     } catch {
       return 0;
     }
   }
 
-  private setLastSyncTimestamp(ts: number): void {
+  private setLastSyncTimestamp(id: string, ts: number): void {
     try {
       const storage = StorageFactory.getInstance();
-      storage.setString("household_last_sync_timestamp", String(ts));
+      storage.setString(`${LAST_SYNC_KEY}:${id}`, String(ts));
     } catch {
       // Storage not initialized yet
     }
   }
 
-  async syncHousehold(householdSupabaseId: string): Promise<void> {
+  syncHousehold(id: string): Promise<void> {
+    const current = this.inFlight.get(id);
+    if (current) return current;
+    const request = this.runSync(id).finally(() => this.inFlight.delete(id));
+    this.inFlight.set(id, request);
+    return request;
+  }
+  private async runSync(householdSupabaseId: string): Promise<void> {
+    const state = useHouseholdStore.getState();
+    state.setSyncing(true);
+    const started = Date.now();
     try {
-      // Drain any persisted push payloads (from a prior offline/failed sync)
-      // before pushing new changes, so retries are not starved. Errors here are
-      // non-blocking — a drain failure is re-queued by the queue itself.
-      try {
-        await this.writeQueue.drain(householdSupabaseId, (rows) =>
-          householdApi.upsertSharedStock(rows)
-        );
-      } catch (drainError) {
-        log.error("Household sync write-queue drain failed:", drainError);
-      }
-
-      await this.pushLocalChanges(householdSupabaseId);
-      await this.pullRemoteChanges(householdSupabaseId);
-      this.setLastSyncTimestamp(Date.now());
+      const since = this.getLastSyncTimestamp(householdSupabaseId);
+      const remote = await householdApi.getSharedStock(
+        householdSupabaseId,
+        since ? new Date(since).toISOString() : undefined
+      );
+      const timestamps = new Map(remote.map((r) => [r.id, Date.parse(r.updated_at ?? "")]));
+      // Don't replay an offline write over a change another member already made.
+      await this.writeQueue.drain(householdSupabaseId, async (rows) => {
+        const fresh = rows.filter((row) => {
+          const server = timestamps.get(row.id);
+          return !server || Date.parse(row.updated_at ?? "") > server;
+        });
+        if (fresh.length) await householdApi.upsertSharedStock(fresh);
+      });
+      await this.pullRemoteChanges(householdSupabaseId, remote);
+      await this.pushLocalChanges(householdSupabaseId, timestamps);
+      if (this.writeQueue.pendingFor?.(householdSupabaseId).length)
+        throw new Error("Pending household edits");
+      this.setLastSyncTimestamp(householdSupabaseId, started);
+      state.setLastSyncedAt(started);
+      state.setSyncError(null);
     } catch (error) {
-      log.error("Household sync failed:", error);
+      state.setSyncError("Couldn’t sync. Cookkit will retry automatically.");
+      log.warn("Household sync deferred", error);
+    } finally {
+      state.setSyncing(false);
     }
   }
 
-  private async pushLocalChanges(householdSupabaseId: string): Promise<void> {
-    const lastSync = this.getLastSyncTimestamp();
+  private async pushLocalChanges(
+    householdSupabaseId: string,
+    remote = new Map<string, number>()
+  ): Promise<void> {
+    const lastSync = this.getLastSyncTimestamp(householdSupabaseId);
     const stockCollection = database.collections.get("stock");
 
     // Query by household_id + updated_at > lastSync at the DB layer instead of
@@ -76,24 +105,30 @@ export class HouseholdSyncService {
 
     if (sharedItems.length === 0) return;
 
-    const rows: SharedStockWrite[] = (sharedItems as Stock[]).map((item) => ({
-      id: item.supabaseId || item.id,
-      name: item.name,
-      ...catalogReferenceField(item.baseIngredientId, item._raw?._changed ?? ""),
-      quantity: item.quantity ?? null,
-      unit: item.unit ?? null,
-      expiry_date: item._expiryDate ? new Date(item._expiryDate).toISOString() : null,
-      category: null,
-      image_url: item.imageUrl ?? null,
-      x: item.x ?? null,
-      y: item.y ?? null,
-      scale: item.scale ?? null,
-      household_id: householdSupabaseId,
-      added_by_user_id: item.addedByUserId ?? null,
-      created_at: item.createdAt ? new Date(item.createdAt).toISOString() : null,
-      updated_at: new Date().toISOString(),
-    }));
+    const rows: SharedStockWrite[] = (sharedItems as Stock[])
+      .filter((item) => {
+        const server = remote.get(item.supabaseId || item.id);
+        return !server || +item.updatedAt > server;
+      })
+      .map((item) => ({
+        id: item.supabaseId || item.id,
+        name: item.name,
+        ...catalogReferenceField(item.baseIngredientId, item._raw?._changed ?? ""),
+        quantity: item.quantity ?? null,
+        unit: item.unit ?? null,
+        expiry_date: item._expiryDate ? new Date(item._expiryDate).toISOString() : null,
+        category: null,
+        image_url: item.imageUrl?.startsWith("https://") ? item.imageUrl : null,
+        x: item.x ?? null,
+        y: item.y ?? null,
+        scale: item.scale ?? null,
+        household_id: householdSupabaseId,
+        added_by_user_id: item.addedByUserId ?? null,
+        created_at: item.createdAt ? new Date(item.createdAt).toISOString() : null,
+        updated_at: (item.updatedAt ?? new Date()).toISOString(),
+      }));
 
+    if (!rows.length) return;
     try {
       await householdApi.upsertSharedStock(rows);
     } catch (error) {
@@ -104,11 +139,14 @@ export class HouseholdSyncService {
     }
   }
 
-  private async pullRemoteChanges(householdSupabaseId: string): Promise<void> {
-    const lastSync = this.getLastSyncTimestamp();
+  private async pullRemoteChanges(
+    householdSupabaseId: string,
+    snapshot?: Awaited<ReturnType<typeof householdApi.getSharedStock>>
+  ): Promise<void> {
+    const lastSync = this.getLastSyncTimestamp(householdSupabaseId);
     const since = lastSync > 0 ? new Date(lastSync).toISOString() : undefined;
 
-    const remoteItems = await householdApi.getSharedStock(householdSupabaseId, since);
+    const remoteItems = snapshot ?? (await householdApi.getSharedStock(householdSupabaseId, since));
     if (remoteItems.length === 0) return;
 
     const stockCollection = database.collections.get("stock");
@@ -118,9 +156,12 @@ export class HouseholdSyncService {
 
       // ⚡ Bolt Performance Optimization: Fetch all items once and use a Map for O(1) lookups
       // instead of fetching all items from DB inside the loop for every remote item.
-      const allItems = await stockCollection.query().fetch();
+      const allItems = await stockCollection
+        .query(Q.where("household_id", householdSupabaseId))
+        .fetch();
       const itemsMap = new Map();
       for (const item of allItems) {
+        itemsMap.set(item.id, item);
         if ((item as any).supabaseId) {
           itemsMap.set((item as any).supabaseId, item);
         }
@@ -155,9 +196,20 @@ export class HouseholdSyncService {
             continue; // preserve the fresher local edit
           }
 
+          if (
+            localUpdatedAtMs > lastSync &&
+            (existing.quantity !== remoteItem.quantity ||
+              existing.name !== remoteItem.name ||
+              existing.unit !== remoteItem.unit)
+          ) {
+            useHouseholdStore
+              .getState()
+              .setConflict("A newer household edit replaced your change to " + existing.name + ".");
+          }
           batchOps.push(
             existing.prepareUpdate((record: any) => {
               record.supabaseId = remoteItem.id;
+              if (remoteItem.updated_at) record.updatedAt = new Date(remoteItem.updated_at);
               record.name = remoteItem.name;
               if (remoteItem.base_ingredient_id !== undefined) {
                 record.baseIngredientId = remoteItem.base_ingredient_id;
@@ -177,6 +229,7 @@ export class HouseholdSyncService {
           batchOps.push(
             stockCollection.prepareCreate((record: any) => {
               record.supabaseId = remoteItem.id;
+              if (remoteItem.updated_at) record.updatedAt = new Date(remoteItem.updated_at);
               record.name = remoteItem.name;
               if (remoteItem.base_ingredient_id !== undefined) {
                 record.baseIngredientId = remoteItem.base_ingredient_id;

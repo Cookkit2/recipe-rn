@@ -37,11 +37,13 @@ export default function CreateHouseholdScreen() {
       />
 
       {!isLoading && !isPro && (
-        <P className="text-sm text-muted-foreground mb-4">
-          Free plan: up to 2 members. Upgrade to Pro for up to 6 members.
-        </P>
+        <P className="text-sm text-muted-foreground mb-4">This household can have two members.</P>
       )}
 
+      <P className="mb-4">
+        Creating a household shares your existing pantry with everyone who joins. Your recipes stay
+        private until you share them.
+      </P>
       <Button onPress={handleCreate} disabled={createMutation.isPending || !name.trim()}>
         <P className="text-primary-foreground">
           {createMutation.isPending ? "Creating..." : "Create Household"}

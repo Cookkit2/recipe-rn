@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import {
+  UsersIcon,
   BellIcon,
   BookOpenIcon,
   ChartBarIcon,
@@ -146,6 +147,33 @@ export default function ProfileScreen() {
 
   const aboutAndTermsSection = (
     <>
+      <View className="mt-8">
+        <P className="text-muted-foreground font-urbanist-semibold px-6 mb-2">Activity</P>
+        <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">
+          <CardContent className="flex p-0 py-2">
+            <ListButton
+              title="Household"
+              icon={UsersIcon}
+              onPress={() => router.push("/profile/household")}
+            />
+            <ListButton
+              title="Cooking insights"
+              icon={ChartBarIcon}
+              onPress={() => router.push("/profile/analytics")}
+            />
+            <ListButton
+              title="Achievements"
+              icon={TrophyIcon}
+              onPress={() => router.push("/profile/achievements")}
+            />
+            <ListButton
+              title="Notifications"
+              icon={BellIcon}
+              onPress={() => router.push("/profile/notification")}
+            />
+          </CardContent>
+        </View>
+      </View>
       <View className="mt-8">
         <P className="text-foreground/60 font-urbanist-semibold px-6 mb-2">About</P>
         <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">

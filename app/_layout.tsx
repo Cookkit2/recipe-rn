@@ -22,6 +22,8 @@ import { StatusBar } from "expo-status-bar";
 import { isRunningInExpoGo } from "expo";
 
 import * as Sentry from "@sentry/react-native";
+import { lazy as lazyModule, Suspense as LazyBoundary } from "react";
+import { useAuthStore } from "~/auth/AuthStore";
 import { initImageCache, resolveImageCacheConfig } from "~/lib/image-cache";
 import { AuthProvider, MockAuthStrategy, SupabaseAuthStrategy } from "~/auth";
 import { TEST_IDS } from "~/constants/test-ids";
@@ -39,7 +41,7 @@ import {
   emitFunnelEvent,
   emitSessionStart,
 } from "~/lib/analytics/funnel-events";
-import { reportBudgetBreach } from "~/utils/perf-budget-check";
+
 import RecipeLinkHandler from "~/components/Recipe/RecipeLinkHandler";
 import LeftoverReminderCoordinator from "~/lib/notifications/LeftoverReminderCoordinator";
 import SocialRecipeShareHandler from "~/components/Recipe/SocialRecipeShareHandler";
@@ -54,15 +56,6 @@ if (IS_E2E) {
   LogBox.ignoreAllLogs();
 }
 
-/**
- * Approximate cold-start launch timestamp (issue #733). Captured at this
- * module's evaluation, which is as close to JS bundle start as user code
- * gets. Used only for the warn-level budget-check regression signal below;
- * it is a coarse JS-thread approximation, NOT a true Time-to-Interactive
- * measurement (which requires native instrumentation such as expo-observe's
- * markInteractive — not yet present on this branch).
- */
-const LAUNCH_TS = Date.now();
 const usePlatformSpecificSetup = Platform.select({
   web: useSetWebBackgroundClassName,
   android: useSetAndroidNavigationBar,
@@ -111,6 +104,16 @@ Sentry.init({
   // spotlight: __DEV__,
 });
 
+const HouseholdSync = lazyModule(() => import("~/components/HouseholdSyncCoordinator"));
+function SignedInSync() {
+  const active = useAuthStore((state) => !!state.user && !state.user.isAnonymous);
+  return active && !IS_E2E ? (
+    <LazyBoundary fallback={null}>
+      <HouseholdSync />
+    </LazyBoundary>
+  ) : null;
+}
+
 export default Sentry.wrap(function RootLayout() {
   usePlatformSpecificSetup();
   useNativeAppearance();
@@ -149,6 +152,7 @@ export default Sentry.wrap(function RootLayout() {
                   <RecipeLoadingGlowProvider>
                     <StatusBar style="auto" />
                     <LeftoverReminderCoordinator />
+                    <SignedInSync />
                     <MealPlanCalendarProvider>
                       <RecipeLinkHandler />
                       <SocialRecipeShareHandler />
@@ -250,15 +254,6 @@ function useCoreStartupTasks(ref: any) {
           if (!startupCancelled) cancelCatalogMaintenance = startIngredientCatalogMaintenance();
         })
         .catch(() => console.warn("Ingredient catalog maintenance unavailable"));
-
-      // --- Regression signal (issue #733 AC#6) ---
-      // Warn-level budget check: compare the elapsed time since LAUNCH_TS to
-      // the cold-start TTI budget and emit a Sentry breadcrumb on breach.
-      // This is a coarse JS-thread approximation (idle fires after first
-      // paint + when the thread is free); a true TTI measurement requires
-      // native Observe instrumentation that is not yet on this branch.
-      const elapsedMs = Date.now() - LAUNCH_TS;
-      reportBudgetBreach("coldStartTti", elapsedMs);
     });
 
     return () => {

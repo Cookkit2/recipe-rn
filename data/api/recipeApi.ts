@@ -742,7 +742,8 @@ export const recipeApi = {
         throw new Error("No pantry items available for tailoring");
       }
 
-      const pantryHash = buildPantryHash(pantryItems);
+      const dietaryInfo = recipeApi.getUserDietaryInfo();
+      const pantryHash = buildPantryHash(pantryItems, dietaryInfo);
       const cached = await databaseFacade.getTailoredRecipeWithDetailsByBaseAndHash(
         recipe.id,
         pantryHash
@@ -757,7 +758,6 @@ export const recipeApi = {
         );
       }
 
-      const dietaryInfo = recipeApi.getUserDietaryInfo();
       const inputPrompt = buildTailoredPrompt(recipe, pantryItems, dietaryInfo);
 
       const responseText = await generateAIContent({
@@ -767,6 +767,9 @@ export const recipeApi = {
       });
       const tailored = parseTailoredRecipeResponse(responseText, recipe);
 
+      if (!new DietaryFilter().filter(tailored, { completionPercentages: new Map() })) {
+        throw new Error("The tailored recipe conflicts with your dietary preferences.");
+      }
       // Delete any existing tailored recipes for this base recipe before saving the new one
       await databaseFacade.clearTailoredRecipesForBase(recipe.id);
 

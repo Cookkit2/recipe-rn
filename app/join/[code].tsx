@@ -1,4 +1,5 @@
 import React from "react";
+import { useAuthState } from "~/auth";
 import { View, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useInviteInfo, useJoinHousehold } from "~/hooks/queries/useHouseholdQueries";
@@ -8,6 +9,7 @@ import { P } from "~/components/ui/typography";
 export default function JoinHouseholdScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
+  const { user } = useAuthState();
   const { data: inviteInfo, isLoading, error } = useInviteInfo(code ?? "");
   const joinMutation = useJoinHousehold();
 
@@ -19,6 +21,15 @@ export default function JoinHouseholdScreen() {
     });
   };
 
+  if (!user || user.isAnonymous)
+    return (
+      <View className="flex-1 justify-center p-6">
+        <P>Sign in, then reopen your invite to join.</P>
+        <Button onPress={() => router.push("/(auth)/sign-in")}>
+          <P className="text-primary-foreground">Sign in</P>
+        </Button>
+      </View>
+    );
   if (isLoading) {
     return (
       <View className="flex-1 bg-background items-center justify-center">

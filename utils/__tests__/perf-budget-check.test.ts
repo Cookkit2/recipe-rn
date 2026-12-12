@@ -1,6 +1,11 @@
 import * as Sentry from "@sentry/react-native";
 
-import { classifyBudget, reportBudgetBreach, type BreachLevel } from "../perf-budget-check";
+import {
+  markScreenReady,
+  classifyBudget,
+  reportBudgetBreach,
+  type BreachLevel,
+} from "../perf-budget-check";
 import { COLD_START_TTI_BUDGET } from "~/constants/perf-budgets";
 
 const addBreadcrumbSpy = jest.spyOn(Sentry, "addBreadcrumb").mockImplementation(() => undefined);
@@ -94,4 +99,37 @@ describe("utils/perf-budget-check (issue #733)", () => {
       expect(levels).toHaveLength(3);
     });
   });
+});
+
+it("records a native-start-to-usable-screen metric once after paint", () => {
+  const original = Object.getOwnPropertyDescriptor(performance, "rnStartupTiming");
+  const frames: FrameRequestCallback[] = [];
+  const raf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+  Object.defineProperty(globalThis, "requestAnimationFrame", {
+    configurable: true,
+    value: (cb: FrameRequestCallback) => frames.push(cb),
+  });
+  try {
+    addBreadcrumbSpy.mockClear();
+    Object.defineProperty(performance, "rnStartupTiming", {
+      value: { startTime: 1 },
+      configurable: true,
+    });
+    markScreenReady("pantry");
+    markScreenReady("welcome");
+    expect(frames).toHaveLength(1);
+    frames.shift()?.(0);
+    frames.shift()?.(0);
+    expect(addBreadcrumbSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: "startup",
+        data: expect.objectContaining({ screen: "pantry" }),
+      })
+    );
+  } finally {
+    if (raf) Object.defineProperty(globalThis, "requestAnimationFrame", raf);
+    else Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+    if (original) Object.defineProperty(performance, "rnStartupTiming", original);
+    else Reflect.deleteProperty(performance, "rnStartupTiming");
+  }
 });

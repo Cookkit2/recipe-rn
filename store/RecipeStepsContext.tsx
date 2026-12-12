@@ -361,6 +361,9 @@ export function RecipeStepsProvider({
         // Silent error handling - errors are handled gracefully
       }
 
+      void import("~/lib/notifications/kitchen-reminders")
+        .then(({ syncKitchenReminders }) => syncKitchenReminders())
+        .catch(() => log.warn("Reminder refresh unavailable"));
       queryClient.invalidateQueries({
         queryKey: recipeQueryKeys.recommendations(),
       });

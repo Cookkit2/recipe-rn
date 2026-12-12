@@ -1,3 +1,4 @@
+import { markScreenReady } from "~/utils/perf-budget-check";
 import React, { useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePantryStore } from "~/store/PantryContext";
@@ -8,10 +9,13 @@ import { usePantryCardsByType } from "~/hooks/queries/usePantryCardQueries";
 import Animated, { LinearTransition, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { CURVES } from "~/constants/curves";
 import IngredientCategoryButtonGroup from "./IngredientCategoryButtonGroup";
+import { lazy, Suspense } from "react";
 import { TEST_IDS } from "~/constants/test-ids";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+
+const TonightExperiment = lazy(() => import("./TonightExperiment"));
 
 export default function IngredientLists({
   pullSearch,
@@ -27,7 +31,10 @@ export default function IngredientLists({
   const { gesture, onScroll } = pullSearch;
   const { data, isLoading, isFetched, error } = usePantryCardsByType(selectedItemType);
   useEffect(() => {
-    if (isFetched) onReady?.();
+    if (isFetched) {
+      onReady?.();
+      markScreenReady("pantry");
+    }
   }, [isFetched, onReady]);
   const items = data ?? [];
   const ingredientListStyle = useAnimatedStyle(() => ({
@@ -93,6 +100,15 @@ export default function IngredientLists({
         ListHeaderComponent={
           <View className="bg-background pt-2">
             <IngredientCategoryButtonGroup />
+            {!isDualPane &&
+              !isRecipeOpen &&
+              isFetched &&
+              selectedItemType === "all" &&
+              items.length > 0 && (
+                <Suspense fallback={null}>
+                  <TonightExperiment />
+                </Suspense>
+              )}
           </View>
         }
         renderItem={({ item, index }) => (

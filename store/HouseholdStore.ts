@@ -9,6 +9,8 @@ interface HouseholdState {
   isSyncing: boolean;
   lastSyncedAt: number | null;
   syncError: string | null;
+  conflict: string | null;
+  setConflict: (message: string | null) => void;
   realtimeConnected: boolean;
 
   setCurrentHousehold: (household: Household | null) => void;
@@ -28,6 +30,8 @@ export const useHouseholdStore = create<HouseholdState>((set) => ({
   isSyncing: false,
   lastSyncedAt: null,
   syncError: null,
+  conflict: null,
+  setConflict: (conflict) => set({ conflict }),
   realtimeConnected: false,
 
   setCurrentHousehold: (household) => set({ currentHousehold: household }),
@@ -45,6 +49,7 @@ export const useHouseholdStore = create<HouseholdState>((set) => ({
       isSyncing: false,
       lastSyncedAt: null,
       syncError: null,
+      conflict: null,
       realtimeConnected: false,
     }),
 }));

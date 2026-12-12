@@ -1,3 +1,4 @@
+import { markScreenReady } from "~/utils/perf-budget-check";
 import React, { useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -55,6 +56,7 @@ export default function OnboardingScreen() {
         <View
           className="relative flex-1 justify-around px-10 pb-10"
           onLayout={(event) => {
+            markScreenReady("welcome");
             const { width, height } = event.nativeEvent.layout;
             setContainerDimensions({ width, height });
           }}

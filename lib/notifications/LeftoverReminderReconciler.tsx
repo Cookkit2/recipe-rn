@@ -1,3 +1,4 @@
+import { syncKitchenReminders } from "./kitchen-reminders";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 import { useLeftovers } from "~/hooks/queries/useLeftovers";
@@ -15,10 +16,15 @@ export default function LeftoverReminderReconciler() {
     );
   }, [items, isInitialized]);
   useEffect(() => {
+    if (!isInitialized) return;
+    void syncKitchenReminders();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refetch();
+      if (state === "active") {
+        void refetch();
+        void syncKitchenReminders();
+      }
     });
     return () => subscription.remove();
-  }, [refetch]);
+  }, [refetch, isInitialized]);
   return null;
 }

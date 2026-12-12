@@ -1,3 +1,4 @@
+import { LocalCookingAgent, readIntent } from "../LocalCookingAgent";
 import { createCookingAgent } from "../factory";
 import { NebiusCookingAgent } from "../NebiusCookingAgent";
 import { AgentUnavailableError } from "../types";
@@ -22,8 +23,8 @@ it("returns the Nebius agent by default", () => {
   expect(agent.kind).toBe("nebius");
 });
 
-it("rejects the unimplemented local agent", () => {
-  expect(() => createCookingAgent({ kind: "local", data })).toThrow(AgentUnavailableError);
+it("requires data for the local agent", () => {
+  expect(() => createCookingAgent({ kind: "local" })).toThrow(AgentUnavailableError);
 });
 
 it("maps an injected model stream without calling Nebius", async () => {
@@ -54,4 +55,35 @@ it("reports an unavailable connection without exposing configuration details", a
   expect(events[0]?.type === "error" ? events[0].message : "").toBe(
     "The assistant is temporarily unavailable. Please try again later."
   );
+});
+
+it.each([
+  ["what can I cook?", "suggest_recipes"],
+  ["any dietary insight for me", "analyze_diet"],
+  ["show my pantry", "get_pantry"],
+])("handles %s without network access", async (content, toolName) => {
+  const events = [];
+  for await (const event of createCookingAgent({ kind: "local", data }).stream({
+    messages: [{ id: "u", role: "user", content }],
+  }))
+    events.push(event);
+  expect(events).toEqual(
+    expect.arrayContaining([expect.objectContaining({ type: "tool-result", toolName })])
+  );
+  expect(events.at(-1)?.type).toBe("finish");
+});
+it("uses only allowlisted local classifications and hands writes to the authorized flow once", async () => {
+  const classify = jest.fn(async () => "pantry");
+  const fallback = jest.fn(async function* () {
+    yield { type: "finish" as const, text: "cloud" };
+  });
+  const agent = new LocalCookingAgent(data, { kind: "nebius", stream: fallback }, classify);
+  for (const content of ["what is on my shelves?", "add two eggs"]) {
+    for await (const event of agent.stream({ messages: [{ id: "u", role: "user", content }] })) {
+      expect(event.type).not.toBe("error");
+    }
+  }
+  expect(classify).toHaveBeenCalledTimes(1);
+  expect(fallback).toHaveBeenCalledTimes(1);
+  expect(await readIntent("what is on my shelves?", async () => "remove_ingredient")).toBeNull();
 });

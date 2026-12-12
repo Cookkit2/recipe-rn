@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Alert, TextInput } from "react-native";
+import { View, Alert, TextInput, ScrollView } from "react-native";
 import Clipboard from "@react-native-clipboard/clipboard";
 import { useRouter } from "expo-router";
 import {
@@ -13,6 +13,7 @@ import {
   useSyncSharedStock,
 } from "~/hooks/queries/useHouseholdQueries";
 import { useAuthStore } from "~/auth/AuthStore";
+import { isValidInviteCodeFormat } from "~/utils/invite-code";
 import { useHouseholdStore } from "~/store/HouseholdStore";
 import { Button } from "~/components/ui/button";
 import { P } from "~/components/ui/typography";
@@ -23,7 +24,8 @@ import { toast } from "sonner-native";
 export default function HouseholdSettingsScreen() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const { data: household } = useCurrentHousehold();
+  const [invite, setInvite] = useState("");
+  const { data: household, isPending, isError, refetch } = useCurrentHousehold();
   const { data: members } = useHouseholdMembers(household?.id);
   const leaveMutation = useLeaveHousehold();
   const dissolveMutation = useDissolveHousehold();
@@ -31,15 +33,60 @@ export default function HouseholdSettingsScreen() {
   const removeMemberMutation = useRemoveMember();
   const updateNameMutation = useUpdateHouseholdName();
   const syncMutation = useSyncSharedStock();
-  const { lastSyncedAt, syncError } = useHouseholdStore();
+  const { lastSyncedAt, syncError, conflict, setConflict, isSyncing } = useHouseholdStore();
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState("");
 
-  if (!household) {
+  if (!user || user.isAnonymous)
+    return (
+      <View className="flex-1 bg-background p-6 gap-4">
+        <P>Sign in to share a pantry and cookbook across devices.</P>
+        <Button onPress={() => router.push("/(auth)/sign-in")}>
+          <P className="text-primary-foreground">Sign in</P>
+        </Button>
+      </View>
+    );
+  if (isPending)
     return (
       <View className="flex-1 bg-background p-6">
-        <P>You're not in a household.</P>
+        <P>Checking household…</P>
       </View>
+    );
+  if (isError)
+    return (
+      <Button onPress={() => void refetch()}>
+        <P className="text-primary-foreground">Try again</P>
+      </Button>
+    );
+  if (!household) {
+    return (
+      <ScrollView
+        className="flex-1 bg-background"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ padding: 24, gap: 16 }}
+      >
+        <P>Share a pantry and cookbook with your household.</P>
+        <Button onPress={() => router.push("/profile/create-household")}>
+          <P className="text-primary-foreground">Create household</P>
+        </Button>
+        <TextInput
+          className="bg-muted text-foreground rounded-xl p-4"
+          accessibilityLabel="Household invite code"
+          placeholder="Invite code"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          value={invite}
+          maxLength={8}
+          onChangeText={(value) => setInvite(value.trim().toUpperCase())}
+        />
+        <Button
+          disabled={!isValidInviteCodeFormat(invite)}
+          variant="secondary"
+          onPress={() => router.push({ pathname: "/join/[code]", params: { code: invite } })}
+        >
+          <P>Join household</P>
+        </Button>
+      </ScrollView>
     );
   }
 
@@ -148,7 +195,11 @@ export default function HouseholdSettingsScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background p-6">
+    <ScrollView
+      className="flex-1 bg-background"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ padding: 24, paddingBottom: 64 }}
+    >
       {/* Household Name — editable by creator */}
       {isEditingName ? (
         <TextInput
@@ -180,19 +231,31 @@ export default function HouseholdSettingsScreen() {
         {memberCount} of {(household as any).maxMembers} members
       </P>
 
+      <ListButton
+        title="Household cookbook"
+        onPress={() => router.push("/profile/household-cookbook")}
+      />
+      {conflict && (
+        <View className="p-3 rounded-xl bg-muted">
+          <P accessibilityLiveRegion="polite">{conflict}</P>
+          <Button variant="ghost" onPress={() => setConflict(null)}>
+            <P>Dismiss</P>
+          </Button>
+        </View>
+      )}
       {/* Sync Status */}
       <View className="flex-row items-center mb-6">
-        <P className="text-xs text-muted-foreground">
-          {syncMutation.isPending
+        <P className="text-xs flex-1 text-muted-foreground">
+          {syncMutation.isPending || isSyncing
             ? "Syncing..."
             : syncError
-              ? "Sync failed"
+              ? syncError
               : `Synced ${formatSyncTime(lastSyncedAt)}`}
         </P>
         {(syncError || !syncMutation.isPending) && householdSupabaseId && (
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="lg"
             onPress={() => syncMutation.mutate(householdSupabaseId)}
             accessibilityRole="button"
             accessibilityLabel={syncError ? "Retry syncing household" : "Sync household now"}
@@ -261,6 +324,6 @@ export default function HouseholdSettingsScreen() {
           </Button>
         )}
       </View>
-    </View>
+    </ScrollView>
   );
 }

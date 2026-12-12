@@ -92,6 +92,7 @@ export type FunnelEventType =
    * #718 slice per-variant conversion for the #724/#725/#731 experiments.
    * Carries `experimentKey` + `variant` in the event detail.
    */
+  | "home_recipe_opened"
   | "experiment_exposed"
   /**
    * Recipe sharing funnel (issue #737, P4-2). Three non-terminal breadcrumbs

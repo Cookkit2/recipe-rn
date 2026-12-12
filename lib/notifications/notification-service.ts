@@ -11,6 +11,10 @@ import { notificationSettingsService } from "~/utils/notification-settings";
 const NOTIFICATION_THREADS: Record<string, string> = {
   cooking_timer: "cookkit.cooking",
   ingredient_expiry: "cookkit.expiry",
+  plan_week: "cookkit.planning",
+  return_to_pantry: "cookkit.planning",
+  cook_again: "cookkit.achievements",
+  challenge_deadline: "cookkit.achievements",
   leftover_reminder: "cookkit.leftovers",
   achievement_unlocked: "cookkit.achievements",
   challenge_completed: "cookkit.achievements",

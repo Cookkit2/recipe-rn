@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
 import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdRealtimeService } from "~/data/services/HouseholdRealtimeService";
@@ -20,32 +21,63 @@ import { log } from "~/utils/logger";
  */
 export const fetchCurrentHousehold = async (): Promise<Household | null> => {
   const user = useAuthStore.getState().user;
-  if (!user) return null;
+  if (!user || user.isAnonymous) return null;
 
   const memberCollection = database.collections.get("household_member");
   const members = await memberCollection.query(Q.where("user_id", user.id)).fetch();
   const myMembership = members[0] as HouseholdMember | undefined;
 
-  if (!myMembership) return null;
+  const households = database.get<Household>("household");
+  const local = myMembership
+    ? await households.find(myMembership.householdId).catch(() => null)
+    : null;
+  if (local) return local;
 
-  const householdCollection = database.collections.get("household");
-  try {
-    const household = (await householdCollection.find(myMembership.householdId)) as Household;
-    if (household.supabaseId) {
-      householdRealtimeService.subscribe(household.supabaseId);
+  // A second device has no local row yet. Restore only a server-confirmed membership.
+  const membership = await householdApi.getMembershipForUser(user.id);
+  if (!membership) return null;
+  const remote = await householdApi.getHouseholdById(membership.household_id);
+  if (!remote || useAuthStore.getState().user?.id !== user.id) return null;
+  return database.write(async () => {
+    const existing = await households.query(Q.where("supabase_id", remote.id)).fetch();
+    const hh =
+      existing[0] ??
+      households.prepareCreate((row) => {
+        row.supabaseId = remote.id;
+        row.name = remote.name;
+        row.maxMembers = remote.max_members;
+        row.createdByUserId = remote.created_by;
+        row.inviteCode = remote.invite_code;
+        row.inviteExpiresAt = Date.parse(remote.invite_expires_at);
+      });
+    const mine = await memberCollection
+      .query(Q.where("user_id", user.id), Q.where("household_id", hh.id))
+      .fetch();
+    if (!mine.length) {
+      const member = database.get<HouseholdMember>("household_member").prepareCreate((row) => {
+        row.supabaseId = membership.id;
+        row.userId = user.id;
+        row.householdId = hh.id;
+        row.joinedAt = new Date(membership.joined_at ?? Date.now());
+      });
+      await database.batch(existing.length ? [member] : [hh, member]);
     }
-    return household;
-  } catch {
-    return null;
-  }
+    return hh;
+  });
 };
 
 /**
  * Fetch members of a household from local database
  */
-export const fetchMembers = async (householdId: string): Promise<HouseholdMember[]> => {
-  const collection = database.collections.get("household_member");
-  return (await collection.query().fetch()) as HouseholdMember[];
+export const fetchMembers = async (householdId: string) => {
+  const local = await database.get<Household>("household").find(householdId);
+  const rows = await householdApi.getMembers(local.supabaseId);
+  return rows.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    displayName: row.display_name,
+    joinedAt: row.joined_at,
+  }));
 };
 
 /**
@@ -73,7 +105,7 @@ export const fetchInviteInfo = async (code: string) => {
  */
 export const createHousehold = async (name: string): Promise<Household> => {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error("Not authenticated");
+  if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
   const isPro = !!(await readEntitlement());
   const maxMembers = isPro ? 6 : 2;
@@ -121,13 +153,16 @@ export const createHousehold = async (name: string): Promise<Household> => {
 
   // Seed household: assign all existing user stock items to this household
   const stockCollection = database.collections.get("stock");
-  const allStock = await stockCollection.query().fetch();
+  const allStock = await stockCollection
+    .query(Q.where("household_id", null), Q.where("added_by_user_id", null))
+    .fetch();
 
   if (allStock.length > 0) {
     await database.write(async () => {
       const batchOps = allStock.map((stock) =>
         stock.prepareUpdate((record) => {
           const s = record as Stock;
+          s.supabaseId = randomUUID();
           s.householdId = supabaseHousehold.id;
           s.addedByUserId = user.id;
         })
@@ -153,7 +188,7 @@ export const createHousehold = async (name: string): Promise<Household> => {
  */
 export const joinHousehold = async (inviteCode: string): Promise<void> => {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error("Not authenticated");
+  if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
   const inviteInfo = await fetchInviteInfo(inviteCode);
   if (!inviteInfo) throw new Error("This invite code isn't valid.");
@@ -166,7 +201,7 @@ export const joinHousehold = async (inviteCode: string): Promise<void> => {
 
   if (inviteInfo.memberCount >= household.max_members) {
     throw new Error(
-      `This household is full (${household.max_members}/${household.max_members} members). Upgrade to Cookkit Pro for up to 6 members.`
+      `This household is full (${household.max_members}/${household.max_members} members).`
     );
   }
 
@@ -216,7 +251,7 @@ export const joinHousehold = async (inviteCode: string): Promise<void> => {
  */
 export const leaveHousehold = async (householdId: string): Promise<void> => {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error("Not authenticated");
+  if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
   householdRealtimeService.unsubscribe();
 
@@ -224,7 +259,11 @@ export const leaveHousehold = async (householdId: string): Promise<void> => {
 
   // Remove shared stock from local DB
   const stockCollection = database.collections.get("stock");
-  const householdStock = await stockCollection.query(Q.where("household_id", householdId)).fetch();
+  const local = await database.get<Household>("household").find(householdId);
+  const householdStock = await stockCollection
+    .query(Q.where("household_id", local.supabaseId))
+    .fetch();
+  householdSyncService.forgetHousehold(local.supabaseId);
 
   await database.write(async () => {
     const batchOps: import("@nozbe/watermelondb").Model[] = [];
@@ -265,7 +304,7 @@ export const dissolveHousehold = async (
   householdSupabaseId: string
 ): Promise<void> => {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error("Not authenticated");
+  if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
   householdRealtimeService.unsubscribe();
 
@@ -273,6 +312,7 @@ export const dissolveHousehold = async (
   await householdApi.clearHouseholdOnStock(householdSupabaseId, user.id);
 
   await householdApi.dissolveHousehold(householdSupabaseId);
+  householdSyncService.forgetHousehold(householdSupabaseId);
 
   // Clean up local DB
   const stockCollection = database.collections.get("stock");
@@ -348,7 +388,7 @@ export const syncSharedStock = async (householdSupabaseId: string): Promise<void
 
 export const removeMember = async (memberUserId: string): Promise<void> => {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error("Not authenticated");
+  if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
   await householdApi.removeMember(memberUserId);
 

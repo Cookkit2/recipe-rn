@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { View } from "react-native";
+import { View, Modal, ScrollView, Switch, Platform, KeyboardAvoidingView } from "react-native";
 import { P } from "~/components/ui/typography";
 import { Button } from "~/components/ui/button";
 import { ChevronLeftIcon } from "lucide-uniwind";
@@ -57,28 +57,56 @@ export default function MealPlanPage() {
   const [macroTarget, setMacroTarget] = useState<MacroTarget>({});
   const [projectedMacros, setProjectedMacros] = useState<NutritionSummary | null>(null);
   const PLAN_DAYS = 7;
+  const [showPlan, setShowPlan] = useState(false);
+  const [servings, setServings] = useState(2);
+  const [tailor, setTailor] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [summary, setSummary] = useState("");
+  const openPlanner = () => {
+    setProgress("");
+    setSummary("");
+    setProjectedMacros(null);
+    setShowPlan(true);
+  };
 
   const handlePlanMyWeek = useCallback(async () => {
     try {
       // Plan the currently-selected week (normalized to its start-of-day).
       const weekStart = new Date(selectedWeek);
       weekStart.setHours(0, 0, 0, 0);
+      setProgress("Matching your pantry…");
+      setSummary("");
       const result = await generateWeekPlan.mutateAsync({
+        targetServings: servings,
+        tailor,
+        onProgress: (completed, total) =>
+          setProgress(`Adapting meal ${completed + 1} of ${total}…`),
         weekStart,
         days: PLAN_DAYS,
         mealSlots: DEFAULT_PLAN_SLOTS,
         macroTarget,
       });
       setProjectedMacros(result.projectedMacros);
-      toast.success(`Planned ${result.meals.length} meals for your week`);
+      setProgress("");
+      setSummary(
+        [
+          `Added ${result.meals.length} meals.`,
+          result.tailored ? `Adapted ${result.tailored} to your pantry.` : "",
+          result.fallback
+            ? `Kept ${result.fallback} original recipes when tailoring was unavailable.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
       log.info(`Plan my week: generated ${result.meals.length} meals`);
     } catch (error) {
       log.error("Plan my week failed:", error);
       const message =
         error instanceof Error ? error.message : "Could not generate a plan. Please try again.";
-      toast.error(message);
+      setProgress(message);
     }
-  }, [generateWeekPlan, selectedWeek, macroTarget]);
+  }, [generateWeekPlan, selectedWeek, macroTarget, servings, tailor]);
 
   // Handle meal slot press to open recipe selection
   const handleMealSlotPress = (date: Date, mealSlot: MealSlot) => {
@@ -145,7 +173,7 @@ export default function MealPlanPage() {
         aiMealPlanEnabled={aiMealPlanEnabled}
         isFlagLoading={isFlagLoading}
         isPendingGeneration={generateWeekPlan.isPending}
-        onPlanMyWeek={handlePlanMyWeek}
+        onPlanMyWeek={openPlanner}
       />
       {viewMode === "month" ? (
         <View className="flex-row items-center justify-between px-5 py-3">
@@ -186,15 +214,110 @@ export default function MealPlanPage() {
           }}
         />
       )}
-      {/* Macro target panel — dark-launched behind ai_meal_plan (#746). Placed
-          above the calendar so the target input + projected readout stay
-          visible while the flag is on. */}
-      {aiMealPlanEnabled && !isFlagLoading && (
-        <MacroTargetPanel
-          onTargetChange={setMacroTarget}
-          planDays={PLAN_DAYS}
-          projectedMacros={projectedMacros}
-        />
+      {aiMealPlanEnabled && !isFlagLoading && Platform.OS !== "ios" && (
+        <Button variant="secondary" onPress={openPlanner}>
+          <P>Plan my week</P>
+        </Button>
+      )}
+      {showPlan && (
+        <Modal
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!generateWeekPlan.isPending) setShowPlan(false);
+          }}
+        >
+          <KeyboardAvoidingView
+            className="flex-1 justify-center items-center bg-black/50 px-4 py-12"
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+          >
+            <View
+              className="w-full max-w-md rounded-3xl bg-background overflow-hidden"
+              style={{ maxHeight: "100%" }}
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ padding: 20, gap: 16 }}
+              >
+                <P className="font-bowlby-one text-xl">Plan my week</P>
+                <P>
+                  Fill empty lunches and dinners from {selectedWeek.toLocaleDateString()}. Existing
+                  meals stay in place.
+                </P>
+                <View className="flex-row items-center justify-between">
+                  <Button
+                    variant="secondary"
+                    size="icon-lg"
+                    accessibilityLabel="Fewer servings"
+                    disabled={servings === 1 || !!summary || generateWeekPlan.isPending}
+                    onPress={() => setServings(servings - 1)}
+                  >
+                    <P>−</P>
+                  </Button>
+                  <P>
+                    {servings} {servings === 1 ? "serving" : "servings"}
+                  </P>
+                  <Button
+                    variant="secondary"
+                    size="icon-lg"
+                    accessibilityLabel="More servings"
+                    disabled={servings >= 20 || !!summary || generateWeekPlan.isPending}
+                    onPress={() => setServings(servings + 1)}
+                  >
+                    <P>+</P>
+                  </Button>
+                </View>
+                <View pointerEvents={generateWeekPlan.isPending || summary ? "none" : "auto"}>
+                  <MacroTargetPanel
+                    onTargetChange={setMacroTarget}
+                    planDays={PLAN_DAYS}
+                    projectedMacros={projectedMacros}
+                  />
+                </View>
+                {summary ? (
+                  <>
+                    <P accessibilityLiveRegion="polite">{summary}</P>
+                    <P className="text-muted-foreground">
+                      Estimates use newly added original recipes with available nutrition data.
+                      Check substitutions before cooking.
+                    </P>
+                  </>
+                ) : (
+                  <>
+                    <View className="flex-row items-center gap-4">
+                      <P className="flex-1">Adapt missing ingredients with AI</P>
+                      <Switch
+                        accessibilityLabel="Adapt missing ingredients with AI"
+                        value={tailor}
+                        disabled={generateWeekPlan.isPending}
+                        onValueChange={setTailor}
+                      />
+                    </View>
+                    {tailor && (
+                      <P className="text-muted-foreground">
+                        Sends recipes, pantry and preferences to Cookkit AI for up to 14 meals.
+                        Keeps originals if offline. Review ingredients before cooking.
+                      </P>
+                    )}
+                    {progress && <P accessibilityLiveRegion="polite">{progress}</P>}
+                    <Button disabled={generateWeekPlan.isPending} onPress={handlePlanMyWeek}>
+                      <P className="text-primary-foreground">
+                        {generateWeekPlan.isPending ? "Planning…" : "Add meals"}
+                      </P>
+                    </Button>
+                  </>
+                )}
+                <Button
+                  variant="ghost"
+                  disabled={generateWeekPlan.isPending}
+                  onPress={() => setShowPlan(false)}
+                >
+                  <P>{summary ? "Done" : "Cancel"}</P>
+                </Button>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
       )}
 
       {/* Weekly Calendar */}

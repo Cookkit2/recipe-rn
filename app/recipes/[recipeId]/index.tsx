@@ -1,3 +1,6 @@
+import { useAuthState } from "~/auth";
+import { Modal as PhotoModal, Pressable as PhotoDismiss } from "react-native";
+import { Image as ReviewPhoto } from "expo-image";
 import { useRecipeLoadingGlow } from "~/components/Recipe/Loading/RecipeLoadingGlowProvider";
 import { Link, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { NativeStackNavigationOptions } from "expo-router/native-stack";
@@ -169,6 +172,8 @@ function RecipeDetailsContent({
   const { data: isInPlan, isLoading: isCheckingPlan } = useIsRecipeInPlan(recipeId);
   const addToMealPlan = useAddToMealPlan();
 
+  const { user: reviewer } = useAuthState();
+  const [reviewPhoto, setReviewPhoto] = useState<string | null>(null);
   // ─── Reviews & Ratings ──────────────────────────────────────────
   const {
     reviewsEnabled,
@@ -527,17 +532,17 @@ function RecipeDetailsContent({
                   sort={reviewSort}
                   onSortChange={setReviewSort}
                   onLoadMore={() => fetchMoreReviews()}
-                  currentUserId={null}
+                  currentUserId={reviewer?.id ?? null}
                   onEditReview={handleEditReview}
                   onDeleteReview={handleDeleteReview}
                   onToggleHelpful={handleToggleReviewHelpful}
-                  onPhotoPress={() => {}}
+                  onPhotoPress={setReviewPhoto}
                 />
 
                 <TipsList
                   tips={tips}
                   isLoading={false}
-                  currentUserId={null}
+                  currentUserId={reviewer?.id ?? null}
                   onAddTip={handleAddTip}
                   onEditTip={handleEditTip}
                   onDeleteTip={handleDeleteTip}
@@ -662,17 +667,17 @@ function RecipeDetailsContent({
                       sort={reviewSort}
                       onSortChange={setReviewSort}
                       onLoadMore={() => fetchMoreReviews()}
-                      currentUserId={null}
+                      currentUserId={reviewer?.id ?? null}
                       onEditReview={handleEditReview}
                       onDeleteReview={handleDeleteReview}
                       onToggleHelpful={handleToggleReviewHelpful}
-                      onPhotoPress={() => {}}
+                      onPhotoPress={setReviewPhoto}
                     />
 
                     <TipsList
                       tips={tips}
                       isLoading={false}
-                      currentUserId={null}
+                      currentUserId={reviewer?.id ?? null}
                       onAddTip={handleAddTip}
                       onEditTip={handleEditTip}
                       onDeleteTip={handleDeleteTip}
@@ -697,6 +702,18 @@ function RecipeDetailsContent({
       <PortalHost name={ingredientPortalHost} />
 
       {/* Review Modal */}
+      {reviewPhoto && (
+        <PhotoModal onRequestClose={() => setReviewPhoto(null)} animationType="fade" transparent>
+          <PhotoDismiss
+            accessibilityRole="button"
+            accessibilityLabel="Close review photo"
+            onPress={() => setReviewPhoto(null)}
+            className="flex-1 bg-black/95"
+          >
+            <ReviewPhoto source={{ uri: reviewPhoto }} contentFit="contain" style={{ flex: 1 }} />
+          </PhotoDismiss>
+        </PhotoModal>
+      )}
       <WriteReviewModal
         visible={reviewModalVisible}
         onClose={() => setReviewModalVisible(false)}

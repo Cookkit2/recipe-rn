@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet } from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
 import type { RecipeStep } from "~/types/Recipe";
 import { H2 } from "~/components/ui/typography";
 import ShapeContainer from "~/components/Shared/Shapes/ShapeContainer";
@@ -37,7 +37,16 @@ const StepContent: React.FC<{ step: RecipeStep; totalSteps: number }> = ({ step,
           style={StyleSheet.absoluteFill}
         />
 
-        <View className="flex-1 justify-center items-center px-4">
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            alignItems: "center",
+            paddingHorizontal: 16,
+            paddingVertical: badgeSize + 20,
+          }}
+          nestedScrollEnabled
+        >
           <H2 className="text-center text-foreground font-bowlby-one tracking-wide">
             {step.title}
           </H2>
@@ -82,7 +91,7 @@ const StepContent: React.FC<{ step: RecipeStep; totalSteps: number }> = ({ step,
               <RelatedIngredients key={id} id={id} index={index} />
             ))}
           </View>
-        </View>
+        </ScrollView>
       </View>
     </View>
   );

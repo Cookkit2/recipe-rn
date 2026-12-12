@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "~/auth/AuthStore";
 import { householdQueryKeys } from "./householdQueryKeys";
 import * as householdApiFunctions from "~/data/api/householdApi";
 import { useHouseholdStore } from "~/store/HouseholdStore";
@@ -14,13 +15,15 @@ import { toast } from "sonner-native";
  * - staleTime: 30 seconds for balance between freshness and performance
  */
 export function useCurrentHousehold() {
+  const user = useAuthStore((s) => s.user);
   const setHousehold = useHouseholdStore((s) => s.setCurrentHousehold);
 
   return useQuery({
-    queryKey: householdQueryKeys.current(),
+    queryKey: [...householdQueryKeys.current(), user?.id],
+    enabled: !!user && !user.isAnonymous,
     queryFn: async () => {
       const household = await householdApiFunctions.fetchCurrentHousehold();
-      setHousehold(household);
+      if (user?.id === useAuthStore.getState().user?.id) setHousehold(household);
       return household;
     },
     staleTime: 30 * 1000,

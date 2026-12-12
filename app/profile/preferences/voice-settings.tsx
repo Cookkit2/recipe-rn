@@ -50,6 +50,7 @@ export default function VoiceSettingsScreen() {
           <SettingRow title="Enable Voice" description="Read recipe steps aloud">
             <Switch
               trackColor={{ false: colors.muted, true: colors.primary }}
+              accessibilityLabel="Read recipe steps aloud"
               value={settings.enabled}
               onValueChange={toggleEnabled}
             />
@@ -64,6 +65,7 @@ export default function VoiceSettingsScreen() {
             >
               <Switch
                 trackColor={{ false: colors.muted, true: colors.primary }}
+                accessibilityLabel="Automatically read each step"
                 value={settings.autoReadSteps}
                 onValueChange={toggleAutoRead}
               />
@@ -82,6 +84,7 @@ export default function VoiceSettingsScreen() {
                 minimumValue={0.5}
                 maximumValue={1.5}
                 step={0.1}
+                accessibilityLabel="Speech rate"
                 value={settings.speechRate}
                 onValueChange={(value) => updateSettings({ speechRate: value })}
                 minimumTrackTintColor={colors.primary}

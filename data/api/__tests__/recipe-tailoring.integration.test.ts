@@ -1,3 +1,5 @@
+import { MealPlanRepository } from "~/data/db/repositories/MealPlanRepository";
+import { TailoredRecipeMappingRepository } from "~/data/db/repositories/TailoredRecipeMappingRepository";
 import { Database } from "@nozbe/watermelondb";
 import LokiJSAdapter from "@nozbe/watermelondb/adapters/lokijs";
 import schema from "~/data/db/schema";
@@ -173,4 +175,24 @@ it("replaces the tailored recipe when pantry quantities change without duplicati
   expect((await recipeApi.generateTailoredRecipe(original, updatedPantry)).id).toBe(second.id);
   expect(generateAIContent).toHaveBeenCalledTimes(2);
   expect((await databaseFacade.getRecipeById(original.id))?.description).toBe("Original soup");
+});
+
+it("protects a scheduled recipe against cache eviction and refuses overlapping writes", async () => {
+  const original = await baseRecipe();
+  const meal = await recipeApi.generateTailoredRecipe(original, pantry);
+  const repo = new MealPlanRepository();
+  const date = new Date(2026, 11, 14);
+  const week = { start: date, end: date };
+  const row = { recipeId: meal.id, date, mealSlot: "lunch", servings: 2 };
+  await repo.batchUpsert([row], [], week);
+  await expect(repo.batchUpsert([{ ...row, mealSlot: "dinner" }, row], [], week)).rejects.toThrow(
+    "changed"
+  );
+  expect(await repo.getByDateRange(date, date)).toHaveLength(1);
+  await databaseFacade.clearTailoredRecipesForBase(original.id);
+  await new TailoredRecipeMappingRepository().deleteTailoredRecipe(meal.id);
+  expect((await databaseFacade.getTailoredRecipeWithDetails(meal.id))?.ingredients).toHaveLength(3);
+  expect(
+    buildPantryHash(pantry, { allergens: [], otherAllergens: ["tomato"], appliances: [] })
+  ).not.toBe(buildPantryHash(pantry));
 });
