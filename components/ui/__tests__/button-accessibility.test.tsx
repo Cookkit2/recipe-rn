@@ -52,3 +52,13 @@ describe("loading button accessibility", () => {
     });
   });
 });
+
+it.each(["icon-sm", "icon", "sm"] as const)(
+  "reserves a 44 point native target for %s inside clipped containers",
+  async (size) => {
+    const screen = await render(<Button size={size} accessibilityLabel="Add" />);
+    const classes = screen.getByRole("button", { name: "Add" }).props.className;
+    expect(classes).toContain("native:min-h-11");
+    expect(classes).toContain("native:min-w-11");
+  }
+);

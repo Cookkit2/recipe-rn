@@ -43,3 +43,23 @@ These are planning assumptions for review. No cohort has run and the defaults re
 ## Reproduce checks
 
 Run `bun install --frozen-lockfile`, `bun run lint`, `bun run test -- --runInBand --watchman=false` and `bun run audit:dependencies`. The full test suite needs local loopback sockets. Use `psql -X -v ON_ERROR_STOP=1 -f scripts/test-household-cookbook.sql` only in an empty disposable PostgreSQL database. For the fixture-driven native flow follow [the Detox instructions](../e2e/README.md). Use separate simulator data for the scenario because it asserts an exact starting pantry count.
+
+## December 13 verification on the roadmap branch
+
+- The offline integration test writes rice to the fridge, stores an egg rice recipe, changes dinner to four servings, reopens the database, and lists four missing eggs. Once purchased, the list is empty. Cooking leaves 0.8 kg of rice and one history record after another database reopen and reconnection. It uses the production repositories and calculation functions. Native screen interaction and cloud sync are separate checks.
+- Recorded inputs and mocked provider responses cover translated Malay instructions, stated and estimated quantities, and selected frames for TikTok, Instagram and YouTube. Concurrent imports of the same recognized post reuse the local record and can fill a missing cover without replacing edits. Different TikTok short codes cannot be equated without a resolved video ID. Live share sheets and production model results still need checking.
+- The 10,000-item grid and image tests use synthetic rows, simulated visible ranges and a mocked image loader. They check the last item, repeated page requests, fast scrolling, concurrency, cancellation and retry. Production recommendations still request at most 200 results. These tests do not measure native frame rate or actual decoded image memory.
+- On a disposable iPhone Duo simulator running iOS 27.1, the closed display rotated from 466 × 678 to 678 × 466 and back at default and maximum text size. The short empty Pantry now reserves the action area and caps its helper text at twice normal size. Unit tests cover expanded, offset and tabletop fold geometry. Interactively moving the hinge and using screen readers remain manual checks.
+- A temporary simulator harness ran the app notification service. Immediate and three-second expiry alerts arrived. A cancelled request disappeared and did not fire. After denial, kitchen reminders left zero pending requests. The reminder, lifecycle and cohort tests also passed under Asia/Kuala_Lumpur, America/New_York and Pacific/Auckland.
+- On the simulator, the native Apple classifier returned pantry, recipes and diet for three read-only questions. An add request bypassed the model. A one-word answer with a final period is now accepted. These results do not establish physical-device latency. The rollout flag remains off.
+- Run `node scripts/test-household-stack.mjs` with Docker to repeat the three-account test. It uses disposable PostgreSQL, Supabase Auth and PostgREST instances on loopback, fixture membership and stock policies, and the actual cookbook migration. It checks access, invalid snapshots, duplicates, stale quantity writes, leaving, rejoining and unpublishing. The linked project was inactive. No hosted migration ran.
+
+### Measure Home from a log export
+
+Filter out staff and test traffic first. Supply one JSON object per line with an ISO `timestamp`, a `message` of `home:open` or `home:first_cook_started`, and `attributes` containing `trial`, `variant`, `installId` and numeric `day`. Pass the export cutoff as the argument.
+
+```sh
+node scripts/home-cohorts.cjs 2026-12-13T00:00:00Z < home.ndjson
+```
+
+Use count divided by eligible for each metric. A zero denominator means no estimate. The report deduplicates installs, excludes conflicting assignments and waits for complete observation windows measured conservatively from the first Day 0 home visit. The report prints aggregate counts only. Synthetic data validated the calculations. No production cohort was enrolled.

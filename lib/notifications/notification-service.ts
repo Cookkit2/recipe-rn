@@ -72,11 +72,21 @@ export async function scheduleNotification(options: ScheduleNotificationOptions)
   let triggerInput: Notifications.NotificationTriggerInput;
 
   if ("seconds" in trigger) {
-    triggerInput = {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: trigger.seconds,
-      repeats: trigger.repeats ?? false,
-    };
+    if (
+      !Number.isFinite(trigger.seconds) ||
+      trigger.seconds < 0 ||
+      (trigger.repeats && trigger.seconds === 0)
+    ) {
+      throw new RangeError("Invalid notification interval");
+    }
+    triggerInput =
+      trigger.seconds === 0
+        ? null
+        : {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: trigger.seconds,
+            repeats: trigger.repeats ?? false,
+          };
   } else if ("date" in trigger) {
     triggerInput = {
       type: Notifications.SchedulableTriggerInputTypes.DATE,

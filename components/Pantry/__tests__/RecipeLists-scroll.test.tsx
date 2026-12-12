@@ -152,3 +152,51 @@ it("keeps every Discover result in a themed two-column grid with no Duo hero", a
   );
   expect(list.props.contentPadding.bottom).toBe(16);
 });
+
+it("reaches the final card of a 10k catalog without requesting the first six images again on every page", async () => {
+  jest.useFakeTimers();
+  const original = recommendations.recipes;
+  const catalog = Array.from({ length: 10000 }, (_, id) => ({
+    recipe: { id, title: "Recipe " + id, imageUrl: "https://example.org/" + id },
+  }));
+  recommendations.recipes = catalog;
+  prefetch.mockClear();
+  try {
+    const screen = await render(<RecipeLists presentation="featured" />);
+    const list = () => screen.getByTestId("recipes");
+    for (let count = 30; count < catalog.length; count += 30) {
+      await fireEvent(list(), "visibleRangeChange", { first: count - 7, last: count - 2 });
+    }
+    expect(list().props.data).toHaveLength(9999);
+    expect(list().props.data.at(-1)).toBe(catalog.at(-1));
+    expect(
+      prefetch.mock.calls.filter(([urls]) => urls[0] === catalog[0]!.recipe.imageUrl)
+    ).toHaveLength(1);
+    await screen.unmount();
+  } finally {
+    recommendations.recipes = original;
+    jest.useRealTimers();
+  }
+});
+
+it("prefetches the most recent visible cards after a fast fling", async () => {
+  jest.useFakeTimers();
+  const original = recommendations.recipes;
+  recommendations.recipes = Array.from({ length: 90 }, (_, id) => ({
+    recipe: { id, title: "Recipe " + id, imageUrl: "https://example.org/" + id },
+  }));
+  try {
+    const screen = await render(<RecipeLists />);
+    const list = () => screen.getByTestId("recipes");
+    await fireEvent(list(), "visibleRangeChange", { first: 7, last: 13 });
+    await fireEvent(list(), "visibleRangeChange", { first: 20, last: 26 });
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(prefetch.mock.calls.at(-1)?.[0][0]).toBe("https://example.org/20");
+    await screen.unmount();
+  } finally {
+    recommendations.recipes = original;
+    jest.useRealTimers();
+  }
+});

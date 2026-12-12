@@ -37,3 +37,7 @@ bunx detox clean-framework-cache && bunx detox build-framework-cache
 ```
 
 `EXPO_PUBLIC_E2E` is mirrored into `Constants.expoConfig.extra` via root `app.config.js` so embedded Debug bundles still enable mock auth / onboarding bypass without Metro.
+
+### Closed iPhone Duo
+
+With the local fixtures and embedded iOS test build above, run `DETOX_SIMULATOR_TYPE="iPhone Duo" DETOX_SIMULATOR_OS="iOS 27.1" bun run e2e:test:ios -- e2e/scenarios/home/duo-rotation.e2e.ts` on an empty test simulator in the closed posture. Repeat with maximum accessibility text. This test rotates the display twice and checks the empty message and Let's Cook frames. It skips other device types. The geometry tests in `hooks/__tests__/foldable-geometry.test.ts` cover synthetic hinge changes separately.

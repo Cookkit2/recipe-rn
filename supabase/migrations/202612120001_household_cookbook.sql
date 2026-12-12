@@ -6,7 +6,8 @@ create table public.household_recipes (
   source_key text not null check (length(source_key) between 1 and 128),
   snapshot jsonb not null check (
     jsonb_typeof(snapshot)='object' and snapshot ?& array['version','title','ingredients','instructions']
-    and snapshot->>'version'='1' and length(trim(snapshot->>'title')) between 1 and 300
+    and snapshot->'version'='1'::jsonb and jsonb_typeof(snapshot->'title')='string'
+    and length(trim(snapshot->>'title')) between 1 and 300
     and jsonb_typeof(snapshot->'ingredients')='array'
     and jsonb_typeof(snapshot->'instructions')='array'
     and octet_length(snapshot::text)<=160000

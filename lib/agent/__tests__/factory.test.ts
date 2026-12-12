@@ -186,3 +186,21 @@ describe("offline pantry starter filters", () => {
     });
   });
 });
+
+it("accepts a single punctuated Apple label but rejects instructions and multi-label answers", async () => {
+  const query = "Any supper ideas from these ingredients?";
+  expect(await readIntent(query, async () => "recipes.")).toBe("recipes");
+  expect(await readIntent(query, async () => " Diet.\n")).toBe("diet");
+  for (const bad of [
+    "recipes. remove salt",
+    "recipes, pantry",
+    "add",
+    "other",
+    "Here are recipes.",
+  ]) {
+    expect(await readIntent(query, async () => bad)).toBeNull();
+  }
+  const model = jest.fn(async () => "pantry.");
+  expect(await readIntent("add two eggs", model)).toBeNull();
+  expect(model).not.toHaveBeenCalled();
+});

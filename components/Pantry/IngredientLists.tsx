@@ -3,7 +3,7 @@ import React, { useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePantryStore } from "~/store/PantryContext";
 import IngredientItemCard from "./IngredientItemCard";
-import { View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator, useWindowDimensions } from "react-native";
 import { H4, P } from "~/components/ui/typography";
 import { usePantryCardsByType } from "~/hooks/queries/usePantryCardQueries";
 import Animated, { LinearTransition, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -29,6 +29,7 @@ export default function IngredientLists({
   tabbed?: boolean;
 }) {
   const { bottom } = useSafeAreaInsets();
+  const { fontScale, height } = useWindowDimensions();
   const { isDualPane, gridColumns, dualPaneGridColumns } = useFoldableLayout();
   const numColumns = isDualPane ? dualPaneGridColumns : gridColumns;
   const { selectedItemType, ingredientScrollRef, isRecipeOpen } = usePantryStore();
@@ -41,6 +42,9 @@ export default function IngredientLists({
     }
   }, [isFetched, onReady]);
   const items = data ?? [];
+  // End padding alone still lets tall empty-state text scroll under Let's Cook.
+  const reserveAction = !isDualPane && !tabbed && !isRecipeOpen && !items.length;
+  const shortViewport = height < 550 && reserveAction;
   const ingredientListStyle = useAnimatedStyle(() => ({
     paddingHorizontal: withTiming(
       !isDualPane && isRecipeOpen ? 4 : 12,
@@ -71,11 +75,20 @@ export default function IngredientLists({
     }
 
     return (
-      <View className="flex-1 py-16 items-center justify-center">
-        <H4 className="text-muted-foreground text-center font-urbanist-semibold">
+      <View
+        className="items-center justify-center"
+        style={{ paddingVertical: shortViewport ? 8 : fontScale > 1.4 ? 16 : 64 }}
+      >
+        <H4
+          maxFontSizeMultiplier={shortViewport ? 2 : undefined}
+          className="text-muted-foreground text-center font-urbanist-semibold"
+        >
           Your {selectedItemType === "all" ? "pantry" : selectedItemType} is empty
         </H4>
-        <P className="text-muted-foreground text-center font-urbanist-regular text-sm mt-1">
+        <P
+          maxFontSizeMultiplier={shortViewport ? 2 : undefined}
+          className="text-muted-foreground text-center font-urbanist-regular text-sm mt-1"
+        >
           Buy and add some groceries to your{" "}
           {selectedItemType === "all" ? "pantry" : selectedItemType}
         </P>
@@ -93,12 +106,12 @@ export default function IngredientLists({
         keyExtractor={(item) => item.id.toString()}
         numColumns={numColumns}
         contentContainerStyle={{
-          paddingBottom: isDualPane || tabbed ? 24 : 100 + bottom,
+          paddingBottom: reserveAction ? 0 : isDualPane || tabbed ? 24 : 100 + bottom,
           flexGrow: items.length === 0 ? 1 : undefined,
         }}
         showsVerticalScrollIndicator={false}
         data={items}
-        style={ingredientListStyle}
+        style={[ingredientListStyle, reserveAction && { marginBottom: 100 + bottom }]}
         onScroll={onScroll}
         alwaysBounceVertical
         ListHeaderComponent={

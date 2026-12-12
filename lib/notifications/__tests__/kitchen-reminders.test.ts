@@ -81,3 +81,28 @@ it("restores expiry alerts for existing stock when re-enabled", async () => {
     { id: "x", name: "Tea", expiry_date: new Date(2030, 1, 1) },
   ]);
 });
+
+it("does not schedule a deadline reminder after a challenge ends earlier that morning", () => {
+  const now = new Date(2026, 11, 30, 9);
+  expect(nextKitchenReminders(now, undefined, +new Date(2026, 11, 31, 8)).challenge).toBeNull();
+});
+it("cleans up managed identifiers even when the system omits data from pending requests", async () => {
+  jest.clearAllMocks();
+  jest.mocked(notificationSettingsService.getSettings).mockReturnValue({ enabled: false } as never);
+  jest.mocked(getScheduledNotifications).mockResolvedValue([
+    { identifier: "cook_again", content: {} },
+    { identifier: "unmanaged", content: {} },
+  ] as never);
+  await syncKitchenReminders();
+  expect(cancelNotification).toHaveBeenCalledWith("cook_again");
+  expect(cancelNotification).not.toHaveBeenCalledWith("unmanaged");
+});
+it("keeps 5pm local time across daylight-saving changes", () => {
+  for (const start of [new Date(2026, 2, 7, 20), new Date(2026, 9, 31, 20)]) {
+    const { streak, inactive } = nextKitchenReminders(start, +start);
+    expect(streak?.getHours()).toBe(17);
+    expect(inactive.getHours()).toBe(17);
+    expect(streak?.getDay()).toBe((start.getDay() + 1) % 7);
+    expect(inactive.getDay()).toBe(start.getDay());
+  }
+});

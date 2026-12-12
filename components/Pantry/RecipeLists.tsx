@@ -57,6 +57,7 @@ export default function RecipeLists({
   const scrollY = useSharedValue(0);
   const { prefetch } = useImagePreloader({ priority: "low", delay: 50, enabled: active });
   const lastPrefetchStartRef = useRef(-1);
+  const pendingWindow = useRef<string[]>([]);
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // State for progressive loading
@@ -158,38 +159,40 @@ export default function RecipeLists({
 
   // Preload first screen of recipe images when list data is available
   useEffect(() => {
-    if (listData.length === 0) return;
-    const urls = listData
+    if (!active || isLoading || error || recipes.length === 0) return;
+    const urls = recipes
       .slice(0, PRELOAD_WINDOW_SIZE)
       .map((item) => item.recipe.imageUrl)
       .filter(Boolean);
     if (urls.length > 0) prefetch(urls);
-  }, [listData, prefetch]);
+  }, [active, recipes, isLoading, error, prefetch]);
 
   useEffect(() => {
+    lastPrefetchStartRef.current = -1;
     return () => {
+      pendingWindow.current = [];
       if (throttleRef.current != null) {
         clearTimeout(throttleRef.current);
         throttleRef.current = null;
       }
     };
-  }, []);
+  }, [recipes, featured, active, prefetch]);
 
   // Preload images for visible + next window on scroll (throttled)
   const scheduleScrollPrefetch = useCallback(
     (startIndex: number, data: RecipeWithCompletion[]) => {
-      if (data.length === 0) return;
+      if (data.length === 0 || startIndex < 0 || startIndex >= data.length) return;
+      if (startIndex === lastPrefetchStartRef.current) return;
+      lastPrefetchStartRef.current = startIndex;
+      pendingWindow.current = data
+        .slice(startIndex, startIndex + PRELOAD_WINDOW_SIZE)
+        .map((item) => item.recipe.imageUrl)
+        .filter(Boolean);
       if (throttleRef.current != null) return;
       throttleRef.current = setTimeout(() => {
         throttleRef.current = null;
-        if (startIndex < 0) return;
-        if (startIndex === lastPrefetchStartRef.current) return;
-        lastPrefetchStartRef.current = startIndex;
-        const endIndex = Math.min(startIndex + PRELOAD_WINDOW_SIZE, data.length);
-        const urls = data
-          .slice(startIndex, endIndex)
-          .map((item) => item.recipe.imageUrl)
-          .filter(Boolean);
+        const urls = pendingWindow.current;
+        pendingWindow.current = [];
         if (urls.length > 0) prefetch(urls);
       }, SCROLL_PREFETCH_THROTTLE_MS);
     },

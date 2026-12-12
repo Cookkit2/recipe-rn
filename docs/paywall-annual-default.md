@@ -24,3 +24,9 @@ Keep the current RevenueCat offering as the control. Create a separate offering 
 4. Disable the active flag to roll back on the next presentation. Verify the control offering again. Leave the other experiments off until the current one ends.
 
 Local tests cover selection and event logic. No store products or remote configurations are changed by this repository.
+
+## Test Store check on December 13
+
+A disposable Android 16 harness using RevenueCat SDK 10.27.0 and a Test Store key completed an annual purchase, restore, restore after relaunch, simulated failure and cancellation. The only offering returned was `default` with monthly and annual packages. Its annual receipt contained the pre-rename `DoneDish Pro` entitlement. The app accepts that alias only on an explicitly sandboxed receipt. `Cookkit Pro` remains primary and `Pro` remains supported.
+
+This exercised the SDK in isolation. Cookkit's paywalls remain off. Verify the three experimental offerings and actual entitlement mapping in the target project, then exercise the in-app paywall, renewal and restore in Apple sandbox before any billing rollout.

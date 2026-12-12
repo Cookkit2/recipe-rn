@@ -110,6 +110,10 @@ export default function HouseholdCookbook() {
                 className="flex-1 p-4"
                 disabled={action.isPending}
                 accessibilityRole="button"
+                accessibilityLabel={
+                  publishing ? `Share ${item.title} with household` : `Save and open ${item.title}`
+                }
+                accessibilityState={{ disabled: action.isPending }}
                 onPress={() =>
                   publishing
                     ? Alert.alert("Share with your household?", item.title, [

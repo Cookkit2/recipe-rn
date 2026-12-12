@@ -47,7 +47,9 @@ export async function readIntent(query: string, classify?: Classifier): Promise<
   if (text === "what can i cook using the food expiring soon in my pantry") return "expiring";
   if (text === "suggest a quick dinner using my pantry ingredients") return "quick";
   if (!classify) return null;
-  const intent = await classify(text).catch(() => "other");
+  // Foundation Models can punctuate a one-word response (e.g. "recipes.").
+  const raw = await classify(text).catch(() => "other");
+  const intent = typeof raw === "string" ? raw.trim().toLowerCase().replace(/\.$/, "") : null;
   return intent === "pantry" || intent === "recipes" || intent === "diet" ? intent : null;
 }
 

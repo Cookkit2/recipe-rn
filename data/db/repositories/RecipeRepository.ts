@@ -3,7 +3,8 @@ import { contentFingerprint } from "~/utils/content-fingerprint";
 import { notifyRecipeCatalogChanged } from "~/data/recipe-catalog-events";
 
 import { Q } from "@nozbe/watermelondb";
-import Recipe, { type RecipeData } from "../models/Recipe";
+import { normalizeVideoPostUrl } from "~/lib/recipe-scrapper/shared/video-source";
+import Recipe, { RecipeType, type RecipeData } from "../models/Recipe";
 import RecipeStep, { type RecipeStepData } from "../models/RecipeStep";
 import RecipeIngredient, { type RecipeIngredientData } from "../models/RecipeIngredient";
 import { BaseRepository, type SearchOptions } from "./BaseRepository";
@@ -13,6 +14,25 @@ import type { Tables } from "~/lib/supabase/supabase-types";
 import { log } from "~/utils/logger";
 import { sanitizeSearchTerm } from "~/utils/input-sanitization";
 import type { NutritionSource, DietaryTag } from "~/types/Nutrition";
+
+// Restrict matching to recognized posts. A shared Cookkit snapshot has its own
+// explicit ID, and two unrelated recipes can have the same title.
+function postKey(source?: string) {
+  if (!source) return;
+  const normalized = normalizeVideoPostUrl(source);
+  if (!normalized) return;
+  const url = new URL(normalized);
+  if (url.hostname === "www.youtube.com")
+    return { platform: "youtube", id: url.searchParams.get("v")! };
+  const id = url.pathname.split("/").filter(Boolean).pop();
+  if (!id) return;
+  const platform = url.hostname.endsWith("instagram.com")
+    ? "instagram"
+    : url.hostname === "vm.tiktok.com" || url.hostname === "vt.tiktok.com"
+      ? url.hostname
+      : "tiktok";
+  return { platform, id };
+}
 
 const CATALOG_SYNC_KEY = "recipe-catalog-sync-v2";
 const CATALOG_FRESH_MS = 15 * 60 * 1000;
@@ -410,6 +430,33 @@ export class RecipeRepository extends BaseRepository<Recipe> {
   // Create recipe with steps and ingredients
   async createRecipeWithDetails(data: CreateRecipeWithDetailsData): Promise<Recipe> {
     return await database.write(async () => {
+      const incoming = data.recipe;
+      const source =
+        !incoming.id && incoming.type === RecipeType.CONVERTED
+          ? postKey(incoming.sourceUrl)
+          : undefined;
+      if (source) {
+        // The lookup and insert share one serialized writer, including concurrent share intents.
+        const candidates = await this.collection
+          .query(
+            Q.where("type", RecipeType.CONVERTED),
+            Q.where("source_url", Q.like("%" + Q.sanitizeLikeString(source.id) + "%"))
+          )
+          .fetch();
+        const existing = candidates.find((row) => {
+          const key = postKey(row.sourceUrl);
+          return key?.platform === source.platform && key.id === source.id;
+        });
+        if (existing) {
+          if (!existing.imageUrl && incoming.imageUrl) {
+            await existing.update((row) => {
+              row.imageUrl = incoming.imageUrl;
+            });
+            notifyRecipeCatalogChanged();
+          }
+          return existing;
+        }
+      }
       return await this.createRecipeWithDetailsRaw(data);
     });
   }

@@ -38,7 +38,6 @@ async function reconcile(restoreExpiry: boolean) {
   const requests = await getScheduledNotifications();
   for (const request of requests) {
     const type = request.content.data?.type;
-    if (typeof type !== "string") continue;
     if (
       kinds.some((k) => request.identifier === k) ||
       (type === "ingredient_expiry" && (!granted || !settings.ingredientExpiry))

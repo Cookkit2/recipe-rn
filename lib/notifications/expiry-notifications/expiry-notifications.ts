@@ -47,7 +47,8 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
 
   // Filter to items that have an expiry date
   const itemsWithExpiry = items.filter(
-    (item): item is ExpiryItem & { expiry_date: Date } => item.expiry_date != null
+    (item): item is ExpiryItem & { expiry_date: Date } =>
+      item.expiry_date != null && Number.isFinite(new Date(item.expiry_date).getTime())
   );
 
   if (itemsWithExpiry.length === 0) return;
@@ -96,11 +97,16 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
   const futureGroups = groups.filter((g) => g.notificationDate > now);
   if (futureGroups.length === 0) return;
 
-  const { recipes } = await recipeApi.getRecipeRecommendationsForExpiring({
-    daysBeforeExpiry: EXPIRY_NOTIFICATION_DAYS_BEFORE + 1,
-    maxRecommendations: 5,
-  });
-  const recipeIds = recipes.slice(0, 3).map((r) => r.recipe.id);
+  let recipeIds: string[] = [];
+  try {
+    const { recipes } = await recipeApi.getRecipeRecommendationsForExpiring({
+      daysBeforeExpiry: EXPIRY_NOTIFICATION_DAYS_BEFORE + 1,
+      maxRecommendations: 5,
+    });
+    recipeIds = recipes.slice(0, 3).map((r) => r.recipe.id);
+  } catch {
+    // Suggestions are optional. A failed lookup must not suppress expiry alerts.
+  }
 
   for (const group of futureGroups) {
     const triggerDate = group.notificationDate;

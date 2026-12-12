@@ -1,3 +1,4 @@
+import { recipeApi } from "~/data/api/recipeApi";
 import { cancelExpiryNotification, scheduleExpiryNotifications } from "../expiry-notifications";
 import {
   cancelNotification,
@@ -17,7 +18,7 @@ jest.mock("~/utils/notification-settings", () => ({
   notificationSettingsService: { getSettings: () => ({ enabled: true, ingredientExpiry: true }) },
 }));
 jest.mock("~/data/api/recipeApi", () => ({
-  recipeApi: { getRecipeRecommendationsForExpiring: async () => ({ recipes: [] }) },
+  recipeApi: { getRecipeRecommendationsForExpiring: jest.fn().mockResolvedValue({ recipes: [] }) },
 }));
 jest.mock("../../notification-service", () => ({
   cancelNotification: jest.fn(),
@@ -41,6 +42,22 @@ it("sends one alert per group and preserves other reminders when the first item 
     expect.objectContaining({
       id: "expiry-1",
       data: expect.objectContaining({ ingredientIds: ["1"] }),
+    })
+  );
+});
+
+it("schedules a plain expiry reminder offline even if recipe suggestions fail", async () => {
+  jest
+    .mocked(recipeApi.getRecipeRecommendationsForExpiring)
+    .mockRejectedValueOnce(new Error("offline"));
+  await scheduleExpiryNotifications([
+    { id: "expired-invalid", name: "Bad date", expiry_date: new Date(NaN) },
+    { id: "fresh", name: "Kale", expiry_date: new Date(2040, 2, 1) },
+  ]);
+  expect(scheduleNotification).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      id: "expiry-fresh",
+      data: { type: "ingredient_expiry", ingredientIds: ["fresh"] },
     })
   );
 });

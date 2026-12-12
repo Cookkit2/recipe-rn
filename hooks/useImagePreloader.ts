@@ -22,7 +22,7 @@ function scheduleIdleTask(task: () => void, delayMs?: number) {
   if (typeof idleCallback === "function") {
     idleCallback(runTask);
   } else {
-    setTimeout(runTask, delayMs ?? 0);
+    setTimeout(task, delayMs ?? 0);
   }
 }
 
