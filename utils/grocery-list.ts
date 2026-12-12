@@ -9,6 +9,27 @@ import {
 import { compareQuantities } from "~/utils/quantity-comparison";
 import { log } from "~/utils/logger";
 
+// A grocery chip represents a recipe, even when several meals use it.
+// Only preselect a portion count when it is unambiguous across those meals.
+export function getGroceryRecipeLinks(
+  meals: Pick<MealPlanItemWithRecipe, "recipe" | "servings">[]
+) {
+  const links = new Map<
+    string,
+    {
+      recipe: NonNullable<MealPlanItemWithRecipe["recipe"]>;
+      plannedServings?: number;
+    }
+  >();
+  for (const { recipe, servings } of meals) {
+    if (!recipe) continue;
+    const existing = links.get(recipe.id);
+    if (!existing) links.set(recipe.id, { recipe, plannedServings: servings });
+    else if (existing.plannedServings !== servings) existing.plannedServings = undefined;
+  }
+  return Array.from(links.values());
+}
+
 /**
  * Grocery category for organizing items
  */

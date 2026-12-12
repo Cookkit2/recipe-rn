@@ -252,7 +252,7 @@ export const leaveHousehold = async (householdId: string): Promise<void> => {
   await discardHouseholdCache(local, user.id);
 };
 
-async function discardHouseholdCache(local: Household, userId: string) {
+export async function discardHouseholdCache(local: Household, userId: string) {
   await householdSyncService.forgetHousehold(local.supabaseId, userId);
   await database.write(async () => {
     const members = await database
@@ -297,7 +297,7 @@ export const dissolveHousehold = async (
   await householdSyncService.forgetHousehold(householdSupabaseId, user.id);
 
   // Clean up local DB
-  const stockCollection = database.collections.get("stock");
+  const stockCollection = database.collections.get<Stock>("stock");
   const memberCollection = database.collections.get("household_member");
   const householdCollection = database.collections.get("household");
 
@@ -309,10 +309,15 @@ export const dissolveHousehold = async (
       .query(Q.where("household_id", householdSupabaseId))
       .fetch();
     for (const stock of sharedStock) {
+      // A depleted shared batch must not reappear in the owner's private pantry.
+      if (stock.quantity <= 0) {
+        batchOps.push(stock.prepareMarkAsDeleted());
+        continue;
+      }
       batchOps.push(
         stock.prepareUpdate((record) => {
-          (record as Stock).householdId = undefined;
-          (record as Stock).addedByUserId = undefined;
+          record.householdId = undefined;
+          record.addedByUserId = undefined;
         })
       );
     }

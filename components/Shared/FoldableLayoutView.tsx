@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { StyleSheet, View, type LayoutChangeEvent, type ViewProps } from "react-native";
+import { PixelRatio, StyleSheet, View, type LayoutChangeEvent, type ViewProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FoldableGeometryContext } from "~/hooks/FoldableGeometryContext";
 import type { ContainerGeometry } from "~/hooks/foldable-geometry";
@@ -22,8 +22,21 @@ export default function FoldableLayoutView({ children, onLayout, ...props }: Vie
   );
   const geometry = useMemo(() => {
     if (!size.width || !size.height) return null;
-    // Don't apply a previous display's frames during a fold/rotation resize.
-    if (native?.width === size.width && native.height === size.height) return native;
+    // UIKit and Yoga can round the same bounds differently. Keep the smaller
+    // extent on each axis, without moving the native hinge or camera frames.
+    const pixel = 1 / PixelRatio.get();
+    if (
+      native &&
+      Math.abs(native.width - size.width) <= pixel &&
+      Math.abs(native.height - size.height) <= pixel
+    ) {
+      return {
+        ...native,
+        width: Math.min(native.width, size.width),
+        height: Math.min(native.height, size.height),
+      };
+    }
+    // Ignore frames from a previous display during a fold or rotation.
     return { ...size, insets, regions: [] };
   }, [size, native, insets]);
 

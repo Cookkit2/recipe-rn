@@ -24,7 +24,9 @@ bun run e2e:test:ios
 
 Environment variable `EXPO_PUBLIC_E2E=true` is set by the scripts so the app can skip onboarding, use the mock auth strategy, and seed a supabase-js session for the assistant tools.
 
-The assistant scenario exercises the real local pantry API and WatermelonDB. After the streamed reply it returns to Home and checks `eggs` / `6 count` in the pantry, then relaunches without deleting app data and checks the item again. The HTTP fixtures provide model responses and cloud metadata; pantry mutations stay on device. Tier A also covers plural allergens and complete ingredient pagination.
+The assistant scenario exercises the real local pantry API and WatermelonDB. After the streamed reply it returns to Home and checks `eggs` / `6 count` in the pantry, then relaunches without deleting app data and checks the item again. The HTTP fixtures provide model responses and cloud metadata. Pantry mutations stay on device. Tier A also covers plural allergens and complete ingredient pagination.
+
+Run `bun run e2e:test:ios -- e2e/scenarios/home/plan-cook.e2e.ts` on a fresh portrait phone simulator with the fixtures running. The scenario opens the Meal drawer, scales Egg rice from two servings to three, and saves dinner. After a relaunch the list must show 150 g of rice and omit eggs. Opening the grocery recipe must restore three servings. Cook and Finish must leave three eggs, including after a second relaunch. The iOS test taps the trailing calendar icon relative to the measured navigation bar. It requires the standard phone toolbar layout.
 
 **Debug + embedded bundle:** `scripts/e2e-ios-env.sh` forces bundling and restores `ios/.xcode.env.updates` if CocoaPods removed it. That override unsets `SKIP_BUNDLING` when `EXPO_PUBLIC_E2E=true`, so the Debug `.app` includes the JS bundle (with `EXPO_PUBLIC_E2E` inlined) and Detox does not need Metro. Normal Xcode Debug runs without that env still load from Metro.
 

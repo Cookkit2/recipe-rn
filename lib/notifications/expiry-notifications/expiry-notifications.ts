@@ -7,6 +7,11 @@ import type { ExpiryItem } from "../notification-types";
 import { notificationSettingsService } from "~/utils/notification-settings";
 import { recipeApi } from "~/data/api/recipeApi";
 import {
+  indexExpiringFoods,
+  matchingExpiringFoods,
+} from "~/hooks/recommendation/ranking/strategies/ExpiringIngredientsRankingStrategy";
+import type { Recipe } from "~/types/Recipe";
+import {
   EXPIRY_NOTIFICATION_DAYS_BEFORE,
   EXPIRY_NOTIFICATION_BATCH_WINDOW_MS,
   EXPIRY_NOTIFICATION_HOUR_UTC,
@@ -48,7 +53,9 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
   // Filter to items that have an expiry date
   const itemsWithExpiry = items.filter(
     (item): item is ExpiryItem & { expiry_date: Date } =>
-      item.expiry_date != null && Number.isFinite(new Date(item.expiry_date).getTime())
+      (item.quantity === undefined || item.quantity > 0) &&
+      item.expiry_date != null &&
+      Number.isFinite(new Date(item.expiry_date).getTime())
   );
 
   if (itemsWithExpiry.length === 0) return;
@@ -97,18 +104,25 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
   const futureGroups = groups.filter((g) => g.notificationDate > now);
   if (futureGroups.length === 0) return;
 
-  let recipeIds: string[] = [];
+  let candidates: Recipe[] = [];
   try {
+    // Load the catalog once. Today's expiring stock can be completely unrelated
+    // to an alert scheduled for next month.
     const { recipes } = await recipeApi.getRecipeRecommendationsForExpiring({
-      daysBeforeExpiry: EXPIRY_NOTIFICATION_DAYS_BEFORE + 1,
-      maxRecommendations: 5,
+      items: futureGroups.flatMap((group) => group.items),
     });
-    recipeIds = recipes.slice(0, 3).map((r) => r.recipe.id);
+    candidates = recipes.map(({ recipe }) => recipe);
   } catch {
     // Suggestions are optional. A failed lookup must not suppress expiry alerts.
   }
 
   for (const group of futureGroups) {
+    const foods = indexExpiringFoods(group.items);
+    const recipeIds: string[] = [];
+    for (const recipe of candidates) {
+      if (matchingExpiringFoods(recipe, foods).size > 0) recipeIds.push(recipe.id);
+      if (recipeIds.length === 3) break;
+    }
     const triggerDate = group.notificationDate;
     const firstItem = group.items[0]!;
 
@@ -165,7 +179,12 @@ export async function cancelExpiryNotification(ingredientId: string): Promise<vo
       await scheduleExpiryNotifications(
         items
           .filter((item) => remaining.has(item.id))
-          .map(({ id, name, expiryDate }) => ({ id, name, expiry_date: expiryDate ?? undefined }))
+          .map(({ id, name, expiryDate, quantity }) => ({
+            id,
+            name,
+            quantity,
+            expiry_date: expiryDate ?? undefined,
+          }))
       );
     }
   } catch {

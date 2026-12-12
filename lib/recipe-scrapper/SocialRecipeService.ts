@@ -11,7 +11,12 @@ import type { RecipeAnalysisResult, GeneratedRecipe } from "~/types/ScrappedReci
 import { isAcceptedVideoRecipe } from "./shared/video-acceptance";
 import { fetchWithTimeout } from "~/utils/fetch-with-timeout";
 import { extractSocialMetadata } from "./shared/social-metadata";
-import { extractTikTokMetadata, extractWebVttText } from "./shared/tiktok-metadata";
+import {
+  canonicalTikTokPost,
+  extractTikTokMetadata,
+  extractWebVttText,
+  type ResolvedTikTokPost,
+} from "./shared/tiktok-metadata";
 import {
   hasInstructionEvidence,
   getPublishedSubtitleInstructions,
@@ -47,6 +52,10 @@ export class SocialRecipeService {
   ): Promise<RecipeAnalysisResult> {
     try {
       log.info(`SocialRecipeService: Analyzing ${content.platform} content...`);
+      let resolvedTikTokPost: ResolvedTikTokPost | undefined;
+      if (content.platform === "tiktok") {
+        content = { ...content, url: normalizeVideoPostUrl(content.url) ?? content.url };
+      }
       if (content.platform === "youtube") options.onPhase?.("reading-video");
       const youtubePlayer =
         content.platform === "youtube" && content.url && !content.videoUri
@@ -64,18 +73,21 @@ export class SocialRecipeService {
             ? frames
             : youtubePlayer
               ? ((await youtubePlayer)?.frames ?? [])
-              : await readRecipeVideoCoverFrames(content.url, options);
+              : await readRecipeVideoCoverFrames(resolvedTikTokPost?.url ?? content.url, options);
           result.recipe.imageUrl = await selectRecipeVideoCover(candidates, options.signal);
         } catch {
           options.signal?.throwIfAborted();
         }
+        if (resolvedTikTokPost) result.recipe.resolvedTikTokPost = resolvedTikTokPost;
         return result;
       };
       // Supplied captions can be extracted without waiting on a social login wall.
       const suppliedText = content.text?.trim();
       const metadataTask =
         content.url && !content.videoUri && content.platform !== "youtube"
-          ? this.fetchPageMetadata(content.url, options.signal).catch(() => ({
+          ? this.fetchPageMetadata(content.url, options.signal, (post) => {
+              if (content.platform === "tiktok") resolvedTikTokPost = post;
+            }).catch(() => ({
               title: "",
               description: "",
               image: undefined,
@@ -253,7 +265,8 @@ export class SocialRecipeService {
    */
   private async fetchPageMetadata(
     url: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onTikTokPost?: (post: ResolvedTikTokPost) => void
   ): Promise<{
     title: string;
     description: string;
@@ -303,11 +316,19 @@ export class SocialRecipeService {
         },
         20_000
       );
+      // Capture verified redirects before the body/subtitles finish. A complete
+      // caption should not have to wait for a slow or blocked webpage.
+      const original = canonicalTikTokPost(url);
+      const redirected = canonicalTikTokPost(response.url ?? "");
+      if (original && redirected && original.id !== redirected.id)
+        return { title: "", description: "" };
+      if (!original && redirected) onTikTokPost?.(redirected);
       if (!response.ok) throw new Error(`Failed to fetch URL: ${response.status}`);
       const html = await response.text();
       const metadata = extractSocialMetadata(html);
-      const tiktok = extractTikTokMetadata(html, response.url || url);
+      const tiktok = extractTikTokMetadata(html, original?.url ?? (response.url || url));
       if (!tiktok) return metadata;
+      if (!original && !redirected) onTikTokPost?.(tiktok.post);
       const subtitles = await Promise.all(
         tiktok.subtitles.map(async ({ url: subtitleUrl, language }) => {
           try {

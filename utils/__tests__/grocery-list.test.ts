@@ -3,6 +3,7 @@ import {
   calculateNeededQuantities,
   computeGroceryStats,
   groupGroceryItemsIntoSections,
+  getGroceryRecipeLinks,
 } from "../grocery-list";
 import type { MealPlanItemWithRecipe } from "~/data/api/mealPlanApi";
 
@@ -17,6 +18,16 @@ const stock = (name: string, quantity: number, unit: string, other = {}) => ({
 });
 
 describe("pantry-aware shopping", () => {
+  it("opens a recipe with the servings planned for a single meal, never a weekly sum", () => {
+    const recipe = { id: "rice", title: "Egg rice", servings: 2, imageUrl: "", ingredients: [] };
+    const meal = { recipe, servings: 3 };
+    expect(getGroceryRecipeLinks([meal, { recipe: null, servings: 1 }, meal])).toEqual([
+      { recipe, plannedServings: 3 },
+    ]);
+    expect(getGroceryRecipeLinks([meal, { recipe, servings: 4 }, meal])).toEqual([
+      { recipe, plannedServings: undefined },
+    ]);
+  });
   it("buys only the shortfall and removes fully covered items from sections", () => {
     const short = calculateNeededQuantities(
       required("Eggs", 4, "piece"),

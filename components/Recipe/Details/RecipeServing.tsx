@@ -23,9 +23,15 @@ export default function RecipeServing() {
         <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
       </Button>
       <Separator orientation="vertical" />
-      <View className="flex-row gap-1">
+      <View
+        accessible
+        accessibilityLabel={`${servings} ${servings === 1 ? "serving" : "servings"}`}
+        className="flex-row gap-1"
+      >
         <SlidingNumber value={servings} />
-        <P className="font-urbanist-semibold text-foreground/80 pt-1">servings</P>
+        <P className="font-urbanist-semibold text-foreground/80 pt-1">
+          {servings === 1 ? "serving" : "servings"}
+        </P>
       </View>
       <Separator orientation="vertical" />
       <Button

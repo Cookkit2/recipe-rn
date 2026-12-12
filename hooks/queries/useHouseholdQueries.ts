@@ -15,21 +15,17 @@ import { toast } from "sonner-native";
  * @returns React Query result with household data
  *
  * @remarks
- * - Updates HouseholdStore with fetched household
+ * - The sync coordinator binds the result to the signed-in user
  * - staleTime: 30 seconds for balance between freshness and performance
  */
 export function useCurrentHousehold() {
   const user = useAuthStore((s) => s.user);
-  const setHousehold = useHouseholdStore((s) => s.setCurrentHousehold);
 
   return useQuery({
     queryKey: [...householdQueryKeys.current(), user?.id],
     enabled: !!user && !user.isAnonymous,
-    queryFn: async () => {
-      const household = await householdApiFunctions.fetchCurrentHousehold();
-      if (user?.id === useAuthStore.getState().user?.id) setHousehold(household);
-      return household;
-    },
+    queryFn: householdApiFunctions.fetchCurrentHousehold,
+    gcTime: 0,
     staleTime: 30 * 1000,
   });
 }

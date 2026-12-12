@@ -116,6 +116,8 @@ export default function AllergySection() {
             Other allergens (comma-separated)
           </P>
           <TextInput
+            accessibilityLabel="Other allergens"
+            returnKeyType="done"
             value={otherAllergens}
             onChangeText={updateOtherAllergens}
             placeholder="e.g., sesame, wheat, soy, mustard, celery, lupin, sulphites"

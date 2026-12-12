@@ -18,8 +18,8 @@ export interface RankingContext {
   cookingHistory?: CookingHistoryData;
   /** Map of recipeId -> completion percentage (0-100) based on pantry availability */
   completionPercentages?: Map<string, number>;
-  /** Set of ingredient IDs that are expiring soon (for expiring-based ranking) */
-  expiringIngredients?: Set<string>;
+  /** Normalized name or synonym -> corresponding expiring food. */
+  expiringIngredients?: ReadonlyMap<string, string>;
 }
 
 /**

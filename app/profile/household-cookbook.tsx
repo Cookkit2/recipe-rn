@@ -7,6 +7,7 @@ import { toast } from "sonner-native";
 import { useAuthState } from "~/auth";
 import { useCurrentHousehold } from "~/hooks/queries/useHouseholdQueries";
 import { useMyRecipes } from "~/hooks/queries/useMyRecipes";
+import { isCurrentMember } from "~/data/services/householdScope";
 import {
   listHouseholdRecipes,
   publishToHousehold,
@@ -16,6 +17,13 @@ import {
 import { Button } from "~/components/ui/button";
 import { P } from "~/components/ui/typography";
 import ScrollAwarePressable from "~/components/Shared/ScrollAwarePressable";
+
+type CookbookAction = {
+  id: string;
+  kind: "save" | "share" | "remove";
+  householdId: string;
+  userId: string;
+};
 
 export default function HouseholdCookbook() {
   const horizontalInsets = useHorizontalSafeArea();
@@ -29,20 +37,21 @@ export default function HouseholdCookbook() {
   const key = ["household", "cookbook", user?.id, householdId];
   const shared = useQuery({
     queryKey: key,
-    enabled: !!user && !!householdId,
+    enabled: !!user && !user.isAnonymous && !!householdId,
     queryFn: () => listHouseholdRecipes(householdId!),
     gcTime: 0,
     retry: false,
     refetchOnMount: "always",
   });
   const action = useMutation({
-    mutationFn: async ({ id, kind }: { id: string; kind: "save" | "share" | "remove" }) => {
-      if (!user || !householdId) throw new Error("Sign in to your household.");
-      if (kind === "share") return publishToHousehold(householdId, user.id, id);
-      if (kind === "remove") return removeFromHousehold(householdId, id);
-      return saveHouseholdRecipe(householdId, id);
+    retry: false,
+    mutationFn: async ({ id, kind, householdId, userId }: CookbookAction) => {
+      if (kind === "share") return publishToHousehold(householdId, userId, id);
+      if (kind === "remove") return removeFromHousehold(householdId, userId, id);
+      return saveHouseholdRecipe(householdId, userId, id);
     },
-    onSuccess: (saved) => {
+    onSuccess: (saved, request) => {
+      if (!isCurrentMember(request.householdId, request.userId)) return;
       if (saved) {
         void queries.invalidateQueries({ queryKey: ["recipes"] });
         router.push({ pathname: "/recipes/[recipeId]", params: { recipeId: saved } });
@@ -51,8 +60,14 @@ export default function HouseholdCookbook() {
       setPublishing(false);
       void shared.refetch();
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, request) => {
+      if (isCurrentMember(request.householdId, request.userId)) toast.error(error.message);
+    },
   });
+  // Bind confirmations to the account and household shown when the dialog opened.
+  const run = (kind: CookbookAction["kind"], id: string) => {
+    if (user && householdId) action.mutate({ id, kind, householdId, userId: user.id });
+  };
   const items = publishing
     ? (mine.data ?? []).map((recipe) => ({ id: recipe.id, title: recipe.title, own: false }))
     : (shared.data ?? []).map((row) => ({
@@ -120,10 +135,10 @@ export default function HouseholdCookbook() {
                         { text: "Cancel", style: "cancel" },
                         {
                           text: "Share",
-                          onPress: () => action.mutate({ kind: "share", id: item.id }),
+                          onPress: () => run("share", item.id),
                         },
                       ])
-                    : action.mutate({ kind: "save", id: item.id })
+                    : run("save", item.id)
                 }
               >
                 <P>{item.title}</P>
@@ -139,7 +154,7 @@ export default function HouseholdCookbook() {
                       {
                         text: "Remove",
                         style: "destructive",
-                        onPress: () => action.mutate({ kind: "remove", id: item.id }),
+                        onPress: () => run("remove", item.id),
                       },
                     ])
                   }

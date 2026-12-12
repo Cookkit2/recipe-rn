@@ -4,6 +4,10 @@ import schema from "~/data/db/schema";
 import migrations from "~/data/db/migrations";
 import { modelClasses } from "~/data/db/models";
 import type Stock from "~/data/db/models/Stock";
+import type Household from "~/data/db/models/Household";
+import { StockRepository } from "~/data/db/repositories/StockRepository";
+import { createAssistantPantryMutator } from "~/data/api/assistant-pantry";
+import { sharePrivateStock } from "~/data/api/sharePrivateStock";
 import { useHouseholdStore } from "~/store/HouseholdStore";
 import { HouseholdSyncService } from "../HouseholdSyncService";
 import { HouseholdRealtimeService } from "../HouseholdRealtimeService";
@@ -37,7 +41,7 @@ jest.mock("~/data/storage/storage-factory", () => ({
   },
 }));
 jest.mock("~/auth/AuthStore", () => ({
-  useAuthStore: { getState: () => ({ user: { id: mockUser } }) },
+  useAuthStore: { getState: () => ({ user: mockUser ? { id: mockUser } : null }) },
 }));
 jest.mock("~/utils/logger", () => ({
   log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -103,7 +107,8 @@ beforeEach(() => {
   jest.spyOn(Date, "now").mockImplementation(() => now);
   server = { ...initial };
   (householdApi.getSharedStock as jest.Mock).mockImplementation(async (id, since) =>
-    id === hh && (!since || Date.parse(server.updated_at!) > Date.parse(since))
+    id === hh &&
+    (!since || server.quantity === 0 || Date.parse(server.updated_at!) > Date.parse(since))
       ? [{ ...server }]
       : []
   );
@@ -118,6 +123,138 @@ beforeEach(() => {
   });
 });
 afterEach(() => jest.restoreAllMocks());
+
+function openPantry() {
+  useHouseholdStore.getState().setCurrentHousehold({ supabaseId: hh } as Household, mockUser);
+  return new StockRepository();
+}
+
+it("syncs removal after an offline restart, even when another device synced in the meantime", async () => {
+  const a = device("a"),
+    b = device("b");
+  const owner = a();
+  await owner.syncOrThrow(hh);
+  await b().syncOrThrow(hh);
+  now = 300;
+  a();
+  const repo = openPantry();
+  const milk = await current();
+  await repo.delete(milk.id);
+  expect(await repo.findById(milk.id)).toBeNull();
+  expect(await repo.findAll()).toEqual([]);
+  expect(await repo.getAllWithSynonyms()).toEqual([]);
+  expect((await current()).quantity).toBe(0);
+  (householdApi.upsertSharedStock as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+  await expect(owner.syncOrThrow(hh)).rejects.toThrow("offline");
+  expect(new SyncWriteQueue(memory).pendingFor(hh)[0]?.rows[0]?.quantity).toBe(0);
+  now = 400;
+  await b().syncOrThrow(hh);
+  expect(await openPantry().count()).toBe(1);
+  now = 500;
+  await a().syncOrThrow(hh);
+  expect(server).toMatchObject({ id: "milk", quantity: 0 });
+  now = 600;
+  await b().syncOrThrow(hh);
+  const member = openPantry();
+  expect(await member.count()).toBe(0);
+  expect(await member.searchStock()).toEqual([]);
+  expect(await member.getLowStockItems()).toEqual([]);
+  now = 650;
+  const result = await createAssistantPantryMutator(mockDatabase)({
+    action: "add",
+    name: "Milk",
+    quantity: 2,
+    unit: "cup",
+  });
+  expect(result).toMatchObject({ ok: true, status: "added" });
+  const [newMilk] = await member.findAll();
+  expect(newMilk?.quantity).toBe(2);
+  expect(newMilk?.householdId).toBeFalsy();
+  expect(await sharePrivateStock(hh, "b")).toBe(1);
+  now = 700;
+  await b().syncOrThrow(hh);
+  expect(server.id).not.toBe("milk");
+  expect(server.quantity).toBe(2);
+  await a().syncOrThrow(hh);
+  expect((await openPantry().findAll()).map((item) => item.quantity)).toEqual([2]);
+});
+
+it("lets a newer edit win over a failed removal and supports undoing that conflict", async () => {
+  const a = device("a"),
+    b = device("b");
+  const owner = a();
+  await owner.syncOrThrow(hh);
+  await b().syncOrThrow(hh);
+  a();
+  openPantry();
+  now = 300;
+  await createAssistantPantryMutator(mockDatabase)({
+    action: "remove",
+    stockId: (await current()).id,
+  });
+  expect((await current()).quantity).toBe(0);
+  (householdApi.upsertSharedStock as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+  await expect(owner.syncOrThrow(hh)).rejects.toThrow("offline");
+  now = 400;
+  const member = b();
+  await change(3, now);
+  await member.syncOrThrow(hh);
+  now = 500;
+  await a().syncOrThrow(hh);
+  const repo = openPantry();
+  expect((await repo.findAll()).map((row) => row.quantity)).toEqual([3]);
+  const entry = useHouseholdStore.getState().conflict!;
+  expect(entry.before.quantity).toBe(0);
+  await resolveConflict(entry, "undo");
+  expect(server.quantity).toBe(0);
+  expect(await repo.count()).toBe(0);
+  await b().syncOrThrow(hh);
+  expect(await openPantry().count()).toBe(0);
+});
+
+it("keeps private delete behavior and shares only the removal of the shared batch item", async () => {
+  const owner = device("a")();
+  await owner.syncOrThrow(hh);
+  const repo = openPantry();
+  const privateRow = await repo.create({ name: "Private", quantity: 0 });
+  expect(await repo.count()).toBe(2);
+  now = 300;
+  await repo.deleteMany([privateRow.id, (await current()).id]);
+  expect(await repo.count()).toBe(0);
+  expect((await stocks()).map((row) => [row.name, row.quantity])).toEqual([["Milk", 0]]);
+  await owner.syncOrThrow(hh);
+  expect(server).toMatchObject({ id: "milk", quantity: 0 });
+});
+
+it("hides cached shared items after sign-out or account changes without deleting offline data", async () => {
+  const first = device("a")();
+  await first.syncHousehold(hh);
+  const milk = await current();
+  const repo = new StockRepository();
+  await repo.create({ name: "Private", quantity: 1 });
+  await repo.create({ name: "Other", quantity: 1, householdId: "other" });
+  const family = { supabaseId: hh } as Household;
+  useHouseholdStore.getState().setCurrentHousehold(family, "a");
+  expect((await repo.findAll()).map((row) => row.name).sort()).toEqual(["Milk", "Private"]);
+  expect(await repo.count()).toBe(2);
+
+  // Even before the sync coordinator cleans up, stale membership must not grant access.
+  for (mockUser of ["", "b"]) {
+    expect((await repo.findAll()).map((row) => row.name)).toEqual(["Private"]);
+    expect(await repo.findById(milk.id)).toBeNull();
+    expect(await repo.findByNameOrSynonym("Milk")).toEqual([]);
+    expect((await repo.searchStock({ limit: 1 }))[0]?.name).toBe("Private");
+    expect((await repo.getAllWithSynonyms()).map((row) => row.name)).toEqual(["Private"]);
+    await expect(repo.updateQuantity(milk.id, 9)).rejects.toThrow();
+    await expect(repo.delete(milk.id)).rejects.toThrow();
+  }
+  useHouseholdStore.getState().reset();
+  mockUser = "a";
+  expect(await repo.count()).toBe(1);
+  useHouseholdStore.getState().setCurrentHousehold(family, "a");
+  expect((await repo.findById(milk.id))?.quantity).toBe(1);
+  expect(await stocks()).toHaveLength(3);
+});
 
 it("keeps a failed offline edit through reconnect, restart and Undo across two independent pantries", async () => {
   const a = device("a"),

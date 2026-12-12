@@ -1,4 +1,6 @@
 import { catalogReferenceField } from "~/data/services/householdStockPayload";
+import type Household from "../models/Household";
+import { useHouseholdStore } from "~/store/HouseholdStore";
 import { Database, Q, appSchema, tableSchema } from "@nozbe/watermelondb";
 import type { AppSchema } from "@nozbe/watermelondb/Schema";
 import LokiJSAdapter from "@nozbe/watermelondb/adapters/lokijs";
@@ -24,6 +26,9 @@ jest.mock("../database", () => ({
   },
 }));
 jest.mock("~/lib/supabase/supabase-client", () => ({ supabase: null }));
+jest.mock("~/auth/AuthStore", () => ({
+  useAuthStore: { getState: () => ({ user: { id: "user-1" } }) },
+}));
 jest.mock("~/data/storage", () => ({ storageFacade: { get: jest.fn(), set: jest.fn() } }));
 
 function createDatabase(databaseSchema: AppSchema = schema) {
@@ -106,6 +111,9 @@ async function relatedSnapshot(database: Database) {
 }
 
 beforeAll(() => {
+  useHouseholdStore
+    .getState()
+    .setCurrentHousehold({ supabaseId: metadata.householdId } as Household, metadata.addedByUserId);
   jest.spyOn(RecipeRepository.prototype, "initialize").mockResolvedValue(undefined);
   mockDatabase = createDatabase();
   facade = new DatabaseFacade();
@@ -144,6 +152,21 @@ it("round-trips facade create and prepared batch create through a database reloa
   expect(prepared.id).not.toBe(created.id);
 });
 
+it("returns aliases for visible, nonempty stock within the expiry window", async () => {
+  const repository = new StockRepository();
+  const soon = new Date(Date.now() + 86400000);
+  const first = await repository.create({ ...metadata, expiryDate: soon });
+  await seedRelated(mockDatabase, first.id);
+  const create = (expiryDate: Date, quantity = 1) =>
+    repository.create({ name: "Milk", unit: "cup", quantity, expiryDate });
+  await create(new Date(Date.now() - 86400000));
+  await create(new Date(Date.now() + 5 * 86400000));
+  await create(soon, 0);
+  await repository.create({ ...metadata, householdId: "other", expiryDate: soon });
+  const foods = await facade.getExpiringFoods(3);
+  expect(foods).toEqual([{ id: first.id, name: "Tomatoes", quantity: 4, synonyms: ["tomato"] }]);
+});
+
 it("updates the reference without changing stock identity, batch metadata or related rows", async () => {
   const repository = new StockRepository();
   const first = await repository.create({ ...metadata, baseIngredientId: "catalog-tomato" });
@@ -156,7 +179,13 @@ it("updates the reference without changing stock identity, batch metadata or rel
   await seedRelated(mockDatabase, first.id);
   const before: Record<string, unknown> = { ...first._raw };
   const relations = await relatedSnapshot(mockDatabase);
-  await facade.updateStock(first.id, { baseIngredientId: "catalog-plum-tomato" });
+  // Watermelon only marks updated_at dirty when creation and edit use different milliseconds.
+  const clock = jest.spyOn(Date, "now").mockReturnValue((before.updated_at as number) + 1);
+  try {
+    await facade.updateStock(first.id, { baseIngredientId: "catalog-plum-tomato" });
+  } finally {
+    clock.mockRestore();
+  }
   const reloaded = await reload(mockDatabase);
   const saved = await reloaded.get<Stock>("stock").find(first.id);
   expect(saved.baseIngredientId).toBe("catalog-plum-tomato");

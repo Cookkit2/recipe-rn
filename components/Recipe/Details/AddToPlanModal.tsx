@@ -35,12 +35,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextShimmer from "~/components/ui/TextShimmer";
 import { useSelectionHaptic } from "~/hooks/useSelectionHaptic";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { TEST_IDS } from "~/constants/test-ids";
 
 interface AddToPlanModalProps {
   /**
    * The recipe ID to add to the meal plan
    */
   recipeId: string;
+  initialServings?: number;
+  onSaveServings?: (servings: number) => void;
 }
 
 const MEAL_SLOT_OPTIONS: GroupButton<MealSlot>[] = [
@@ -56,7 +59,11 @@ const MEAL_SLOT_OPTIONS: GroupButton<MealSlot>[] = [
  * A modal sheet for selecting a date and meal slot before adding a recipe to the meal plan.
  * This replaces the simple add/remove toggle with a more detailed calendar-based selection.
  */
-export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
+export default function AddToPlanModal({
+  recipeId,
+  initialServings,
+  onSaveServings,
+}: AddToPlanModalProps) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { isDualPane } = useFoldableLayout();
@@ -66,7 +73,8 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [selectedMealSlot, setSelectedMealSlot] = useState<MealSlot>("dinner");
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [servings, setServings] = useState(recipe?.servings ?? 2);
+  const [draftServings, setServings] = useState<number>();
+  const servings = draftServings ?? initialServings ?? recipe?.servings ?? 2;
 
   const handleHapticFeedback = useSelectionHaptic();
 
@@ -98,6 +106,7 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
         mealSlot: selectedMealSlot,
       });
 
+      onSaveServings?.(servings);
       handleHapticFeedback();
       router.back();
     } catch (error) {
@@ -107,7 +116,8 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
     recipeId,
     selectedDate,
     selectedMealSlot,
-    recipe,
+    servings,
+    onSaveServings,
     addToMealPlan,
     router,
     handleHapticFeedback,
@@ -215,9 +225,15 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
                   <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
                 </Button>
                 <Separator orientation="vertical" />
-                <View className="flex-row gap-1">
+                <View
+                  accessible
+                  accessibilityLabel={`${servings} ${servings === 1 ? "serving" : "servings"}`}
+                  className="flex-row gap-1"
+                >
                   <SlidingNumber value={servings} />
-                  <P className="font-urbanist-semibold text-foreground/80 pt-1">servings</P>
+                  <P className="font-urbanist-semibold text-foreground/80 pt-1">
+                    {servings === 1 ? "serving" : "servings"}
+                  </P>
                 </View>
                 <Separator orientation="vertical" />
                 <Button
@@ -282,7 +298,9 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
           variant="secondary"
           className="rounded-2xl border-continuous bg-foreground/80"
           onPress={handleAddToPlan}
-          disabled={addToMealPlan.isPending || !selectedDate || !selectedMealSlot}
+          testID={TEST_IDS.recipe.addToPlanButton}
+          accessibilityLabel="Add to Meal Plan"
+          disabled={!recipe || addToMealPlan.isPending || !selectedDate || !selectedMealSlot}
         >
           <TextShimmer className="flex-row items-center gap-2 justify-center">
             {addToMealPlan.isPending && <ActivityIndicator />}

@@ -1,3 +1,5 @@
+import type { ResolvedTikTokPost } from "~/lib/recipe-scrapper/shared/tiktok-metadata";
+
 /**
  * YouTube Recipe Import - Type Definitions
  * Types for importing recipes from YouTube videos using AI analysis
@@ -32,6 +34,7 @@ export interface RecipeAnalysisResult {
 }
 
 export interface GeneratedRecipe {
+  resolvedTikTokPost?: ResolvedTikTokPost;
   /** Published cover or an actual sampled video frame, never an AI-generated URL. */
   imageUrl?: string;
   title: string;

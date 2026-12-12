@@ -197,13 +197,30 @@ try {
   sql(`insert into household_members values('${member.id}','${home}');`);
   assert.equal((await read(member)).length, 1);
   assert.equal((await request(stock, "GET", undefined, member.token))[0].quantity, 2);
+  // Another device's last pull can be newer than an offline removal.
+  const delta =
+    stock +
+    "?household_id=eq." +
+    home +
+    "&or=(updated_at.gt.2026-10-02T00:00:00.000Z,quantity.eq.0)&order=id.asc&limit=500";
+  assert.deepEqual(await request(delta, "GET", undefined, owner.token), []);
+  const removed = await request(
+    stock + "?id=eq." + id + "&updated_at=eq.2026-10-01T01:00:00.123457Z",
+    "PATCH",
+    { quantity: 0, updated_at: "2026-10-01T01:01:00Z" },
+    member.token
+  );
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].quantity, 0);
+  assert.deepEqual(await request(delta, "GET", undefined, owner.token), removed);
+  assert.deepEqual(await request(delta, "GET", undefined, guest.token), []);
   assert.equal(
     (await request(list + "?id=eq." + published.id, "DELETE", undefined, owner.token)).length,
     1
   );
   assert.deepEqual(await read(member), []);
   console.log(
-    "PASS: 3 Supabase Auth users, cookbook read/write isolation, duplicate rejection, conditional stock changes, leave/rejoin and unpublish"
+    "PASS: 3 Supabase Auth users, cookbook read/write isolation, duplicate rejection, conditional stock changes, late offline removal, leave/rejoin and unpublish"
   );
 } catch (error) {
   console.error(

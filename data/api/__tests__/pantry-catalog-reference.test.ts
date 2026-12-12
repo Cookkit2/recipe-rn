@@ -3,6 +3,9 @@ import LokiJSAdapter from "@nozbe/watermelondb/adapters/lokijs";
 import schema from "~/data/db/schema";
 import { modelClasses } from "~/data/db/models";
 import type Stock from "~/data/db/models/Stock";
+import type Household from "~/data/db/models/Household";
+import { useHouseholdStore } from "~/store/HouseholdStore";
+import { useAuthStore } from "~/auth/AuthStore";
 import type { PantryItem } from "~/types/PantryItem";
 import { baseIngredientApi } from "~/data/supabase-api/BaseIngredientApi";
 import { pantryApi } from "../pantryApi";
@@ -92,6 +95,32 @@ afterAll(() => {
 });
 it("leaves unknown foods unresolved without fabricated IDs", async () => {
   expect(await resolveBaseIngredientId("Family special stew")).toBeNull();
+});
+
+it("treats setting a shared batch to zero as a successful removal while retaining private zeros", async () => {
+  const user = { id: "member", isAnonymous: false, createdAt: new Date(), lastSignIn: new Date() };
+  useAuthStore.setState({ user });
+  useHouseholdStore.getState().setCurrentHousehold({ supabaseId: "family" } as Household, user.id);
+  try {
+    const shared = await pantryApi.addPantryItem(item());
+    const row = await mockDatabase.get<Stock>("stock").find(shared.id);
+    await mockDatabase.write(() =>
+      row.update((record) => {
+        record.householdId = "family";
+        record.supabaseId = "batch";
+      })
+    );
+    const updated = await pantryApi.updatePantryItem(shared.id, { quantity: 0 });
+    expect(updated).toMatchObject({ id: shared.id, quantity: 0, depleted: true });
+    expect(row.quantity).toBe(0);
+    const personal = await pantryApi.addPantryItem(item());
+    const kept = await pantryApi.updatePantryItem(personal.id, { quantity: 0 });
+    expect(kept).not.toHaveProperty("depleted");
+    expect((await pantryApi.fetchAllPantryItems()).map((item) => item.id)).toEqual([personal.id]);
+  } finally {
+    useHouseholdStore.getState().reset();
+    useAuthStore.setState({ user: null });
+  }
 });
 it.each(["addPantryItem", "addPantryItemResult"] as const)(
   "%s round trips a supplied catalog reference",

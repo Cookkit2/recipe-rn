@@ -1,5 +1,34 @@
 import type { Recipe } from "~/types/Recipe";
+import { ingredientClarification } from "~/utils/ingredient-identity";
+import { normalizeRecipeIngredient } from "~/utils/recipe-ingredient-match";
 import type { RecipeRankingStrategy, RankingContext } from "../RecipeRankingStrategy";
+
+// Recipe ingredient rows and stock rows have unrelated IDs. Use the same
+// food identities as pantry availability, indexing aliases once per stock set.
+export function indexExpiringFoods(
+  items: readonly { name: string; synonyms?: readonly (string | { synonym: string })[] }[]
+) {
+  const foods = new Map<string, string>();
+  for (const item of items) {
+    if (ingredientClarification(item.name)) continue;
+    const food = normalizeRecipeIngredient(item.name);
+    for (const alias of item.synonyms ?? []) {
+      const synonym = typeof alias === "string" ? alias : alias.synonym;
+      if (!ingredientClarification(synonym)) foods.set(normalizeRecipeIngredient(synonym), food);
+    }
+    foods.set(food, food);
+  }
+  return foods;
+}
+
+export function matchingExpiringFoods(recipe: Recipe, foods: ReadonlyMap<string, string>) {
+  const matched = new Set<string>();
+  for (const { name } of recipe.ingredients) {
+    const food = foods.get(normalizeRecipeIngredient(name));
+    if (food && !ingredientClarification(name)) matched.add(food);
+  }
+  return matched;
+}
 
 /**
  * Configuration options for ExpiringIngredientsRankingStrategy
@@ -20,7 +49,7 @@ export interface ExpiringIngredientsRankingStrategyOptions {
  * This helps reduce food waste by prioritizing recipes that use ingredients
  * that need to be consumed soon.
  *
- * Requires expiringIngredients data in RankingContext (Set of ingredient IDs).
+ * Requires the index of expiring foods in RankingContext.
  */
 export class ExpiringIngredientsRankingStrategy implements RecipeRankingStrategy {
   private readonly baseBonus: number;
@@ -38,10 +67,7 @@ export class ExpiringIngredientsRankingStrategy implements RecipeRankingStrategy
       return 0;
     }
 
-    // Count how many of the recipe's ingredients are expiring
-    const expiringCount = recipe.ingredients.filter((ingredient) =>
-      context.expiringIngredients!.has(ingredient.relatedIngredientId)
-    ).length;
+    const expiringCount = matchingExpiringFoods(recipe, context.expiringIngredients).size;
 
     if (expiringCount === 0) {
       return 0;

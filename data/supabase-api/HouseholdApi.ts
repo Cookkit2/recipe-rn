@@ -167,13 +167,23 @@ async function getMembershipForUser(userId: string): Promise<Tables<"household_m
 
 async function getSharedStock(householdId: string, since?: string): Promise<Tables<"stock">[]> {
   if (!guardSupabase()) throw new Error("Household service unavailable.");
-  let query = supabase!.from("stock").select("*").eq("household_id", householdId);
-  if (since) {
-    query = query.gt("updated_at", since);
+  // Historical removals can exceed a single PostgREST page. Page by stable ID
+  // so they cannot crowd recent purchases out of a successful sync.
+  const pageSize = 500;
+  const items: Tables<"stock">[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    let query = supabase!.from("stock").select("*").eq("household_id", householdId);
+    // An offline removal may arrive after another member synced past its edit time.
+    if (since) query = query.or(`updated_at.gt.${since},quantity.eq.0`);
+    if (cursor) query = query.gt("id", cursor);
+    const { data, error } = await query.order("id").limit(pageSize);
+    handleError(error);
+    if (!data?.length) return items;
+    items.push(...data);
+    if (data.length < pageSize) return items;
+    cursor = data[data.length - 1]!.id;
   }
-  const { data, error } = await query;
-  handleError(error);
-  return data || [];
 }
 
 async function upsertSharedStock(items: SharedStockWrite[]): Promise<void> {

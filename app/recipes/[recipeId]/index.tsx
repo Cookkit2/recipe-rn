@@ -342,9 +342,8 @@ function RecipeDetailsContent({
   const handleAddMissingToGrocery = useCallback(() => {
     if (!recipe) return;
 
-    const servingsToAdd = activeRecipe?.servings ?? recipe.servings ?? 2;
     addToMealPlan.mutate(
-      { recipeId, servings: servingsToAdd },
+      { recipeId, servings },
       {
         onSuccess: () => {
           Alert.alert(
@@ -357,14 +356,20 @@ function RecipeDetailsContent({
         },
       }
     );
-  }, [recipe, recipeId, activeRecipe, addToMealPlan]);
+  }, [recipe, recipeId, servings, addToMealPlan]);
 
+  const { plannedServings } = useLocalSearchParams<{ plannedServings?: string }>();
   useEffect(() => {
     if (!recipe) return;
-    updateServings(recipe.servings ?? 1);
+    const portions = Number(plannedServings);
+    updateServings(
+      Number.isSafeInteger(portions) && portions > 0 && portions <= 1000
+        ? portions
+        : (recipe.servings ?? 1)
+    );
     setTailoredRecipe(null);
     setMode("original");
-  }, [recipe?.id, recipe?.servings, updateServings]);
+  }, [recipe?.id, recipe?.servings, plannedServings, updateServings]);
 
   useEffect(() => {
     setStatusBarStyle(isDualPane ? "auto" : "light", true);

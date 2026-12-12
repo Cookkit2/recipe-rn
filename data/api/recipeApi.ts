@@ -53,6 +53,7 @@ import {
 import type { AppResult } from "~/utils/result";
 import type { AppError } from "~/types/AppError";
 import { cleanRecipeDescription } from "~/utils/recipe-description";
+import { indexExpiringFoods } from "~/hooks/recommendation/ranking/strategies/ExpiringIngredientsRankingStrategy";
 
 // =============================================================================
 // Core functions — shared by throwing + Result variant pairs
@@ -249,7 +250,8 @@ export function rankRecipeRecommendations(
       recipe,
       score: ranking.score(recipe, context),
       completionPercentage: completionMap.get(recipe.id) ?? 0,
-    }));
+    }))
+    .filter(({ score }) => !context.expiringIngredients || score > 0);
   scored.sort((a, b) => b.score - a.score);
   const limited = options.maxRecommendations ? scored.slice(0, options.maxRecommendations) : scored;
   return {
@@ -674,6 +676,8 @@ export const recipeApi = {
   async getRecipeRecommendationsForExpiring(options?: {
     /** Number of days to look ahead for expiring ingredients (default: 3) */
     daysBeforeExpiry?: number;
+    /** Exact future items for scheduled alerts, independent of today's expiry window. */
+    items?: readonly (Pick<PantryItem, "id" | "name" | "synonyms"> & { quantity?: number })[];
     /** Maximum recommendations to return */
     maxRecommendations?: number;
   }): Promise<{
@@ -686,14 +690,17 @@ export const recipeApi = {
       const { daysBeforeExpiry = 3, maxRecommendations } = options || {};
 
       // Step 1: Fetch expiring stock items
-      const expiringStock = await databaseFacade.getExpiringStock(daysBeforeExpiry);
+      const items = options?.items ?? (await databaseFacade.getExpiringFoods(daysBeforeExpiry));
+      const expiringStock = items.filter(
+        (item) => item.quantity === undefined || item.quantity > 0
+      );
 
       if (expiringStock.length === 0) {
         // No expiring ingredients, return empty result
         return { recipes: [], expiringIngredientIds: new Set() };
       }
 
-      // Step 2: Build set of expiring ingredient IDs (stock IDs used for matching)
+      // Stock IDs count pantry entries. Recipe ingredient IDs are a separate namespace.
       const expiringIngredientIds = new Set(expiringStock.map((stock) => stock.id));
 
       // Step 3: Create ranking strategy for expiring ingredients
@@ -712,7 +719,7 @@ export const recipeApi = {
 
       // Step 5: Build ranking context with expiring ingredients
       const rankingContext: RankingContext = {
-        expiringIngredients: expiringIngredientIds,
+        expiringIngredients: indexExpiringFoods(expiringStock),
       };
 
       // Step 6: Get recipe recommendations using the strategies

@@ -89,6 +89,8 @@ export type NotificationResponseHandler = (
 export interface ExpiryItem {
   id: string;
   name: string;
+  quantity?: number;
+  synonyms?: Array<{ id: string; synonym: string }>;
   expiry_date?: Date;
 }
 

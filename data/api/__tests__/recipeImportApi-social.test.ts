@@ -132,6 +132,27 @@ describe("recipeImportApi.importRecipeFromSocialMedia", () => {
     expect(result.shoppingList?.missingIngredients).toHaveLength(1);
   });
 
+  it.each(["share", "paste"])("keeps the resolved identity during %s", async (entry) => {
+    const url = "https://vt.tiktok.com/ZSguquYyJ/";
+    const resolvedTikTokPost = { id: "7300000000000000000", url: SAMPLE_RECIPE.sourceUrl };
+    jest
+      .mocked(analyzeUrl)
+      .mockReturnValue({ isValid: true, type: "tiktok", url, normalizedUrl: url });
+    mockAnalyzeForRecipe.mockResolvedValue({
+      isCookingVideo: true,
+      confidence: 0.9,
+      recipe: { ...SAMPLE_RECIPE, resolvedTikTokPost },
+    });
+    if (entry === "share") await recipeImportApi.prepareSharedRecipe({ url });
+    else await recipeImportApi.importRecipeFromUrl(url);
+    expect(mockCreateRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceUrl: url,
+        resolvedTikTokPost,
+      })
+    );
+  });
+
   it("persists the video's cover image with the recipe", async () => {
     mockAnalyzeForRecipe.mockResolvedValue({
       isCookingVideo: true,

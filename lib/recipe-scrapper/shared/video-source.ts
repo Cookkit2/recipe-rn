@@ -39,8 +39,8 @@ export function normalizeVideoPostUrl(value: string): string | undefined {
     const pathValid = url.hostname.endsWith("instagram.com")
       ? /^\/(?:p|reel|reels)\/[\w-]+\/?$/.test(url.pathname)
       : ["vm.tiktok.com", "vt.tiktok.com"].includes(url.hostname)
-        ? /^\/[A-Za-z0-9]{4,64}\/?$/.test(url.pathname)
-        : /^\/@[\w.-]+\/video\/\d+\/?$/.test(url.pathname);
+        ? /^\/[\w-]{4,64}\/?$/.test(url.pathname)
+        : /^\/(?:@[\w.-]+\/video\/\d+|t\/[\w-]{4,64})\/?$/.test(url.pathname);
     if (!pathValid) return;
     url.search = "";
     url.hash = "";

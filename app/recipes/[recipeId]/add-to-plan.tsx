@@ -1,5 +1,6 @@
-import { useGlobalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import AddToPlanModal from "~/components/Recipe/Details/AddToPlanModal";
+import { useRecipeDetailStore } from "~/store/RecipeDetailContext";
 
 /**
  * Add to Plan Route
@@ -8,11 +9,18 @@ import AddToPlanModal from "~/components/Recipe/Details/AddToPlanModal";
  * before adding a recipe to the meal plan.
  */
 export default function AddToPlanRoute() {
-  const { recipeId } = useGlobalSearchParams<{ recipeId: string }>();
+  const { recipeId } = useLocalSearchParams<{ recipeId: string }>();
+  const { selectedServings, updateServings } = useRecipeDetailStore();
 
   if (!recipeId) {
     return null;
   }
 
-  return <AddToPlanModal recipeId={recipeId} />;
+  return (
+    <AddToPlanModal
+      recipeId={recipeId}
+      initialServings={selectedServings}
+      onSaveServings={updateServings}
+    />
+  );
 }

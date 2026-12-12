@@ -211,6 +211,64 @@ it.each([
     expect(await recipes.count()).toBe(1);
   }
 );
+it("upgrades a legacy short link and reuses the edited recipe across TikTok shares", async () => {
+  const { version, instructions, ...recipe } = snapshot;
+  const id = "7538296153562008840";
+  const url = "https://www.tiktok.com/@chef/video/" + id;
+  const short = "https://vt.tiktok.com/ZSgxtD9C4/";
+  const second = "https://vm.tiktok.com/AbCd1234/";
+  const convert = (
+    sourceUrl: string,
+    resolvedTikTokPost?: CreateRecipeData["resolvedTikTokPost"]
+  ) =>
+    createRecipe({
+      ...recipe,
+      sourceUrl,
+      resolvedTikTokPost,
+      imageUrl: "file:///new.jpg",
+      steps: instructions,
+      type: RecipeType.CONVERTED,
+    });
+  const original = await convert(short + "?private=1");
+  await original.updateRecipe({
+    title: "My own recipe",
+    imageUrl: "file:///mine.jpg",
+    isFavorite: true,
+  });
+  const shares = await Promise.all([
+    convert(short, { id, url }),
+    convert(second, { id }),
+    convert(url + "?share=abc"),
+    convert(second),
+    convert(short),
+  ]);
+  for (const saved of shares) {
+    expect(saved.id).toBe(original.id);
+    expect(saved.title).toBe("My own recipe");
+    expect(saved.imageUrl).toBe("file:///mine.jpg");
+    expect(saved.isFavorite).toBe(true);
+    expect(saved.sourceUrl).toBe(url);
+  }
+  expect(await recipes.count()).toBe(1);
+  expect(JSON.stringify([...mockShareStorage])).not.toContain("ZSgxtD9C4");
+  expect((await convert("https://vt.tiktok.com/AbCd1234/")).id).not.toBe(original.id);
+});
+
+it("matches a selected mobile post with no author when its public URL is shared later", async () => {
+  const { version, instructions, ...recipe } = snapshot;
+  const id = "7538296153562008840";
+  const data = { ...recipe, steps: instructions, type: RecipeType.CONVERTED };
+  const original = await createRecipe({
+    ...data,
+    sourceUrl: "https://www.tiktok.com/t/abc-1234/?private=1",
+    resolvedTikTokPost: { id },
+  });
+  const url = "https://www.tiktok.com/@chef/video/" + id;
+  expect((await createRecipe({ ...data, sourceUrl: url })).id).toBe(original.id);
+  expect(original.sourceUrl).toBe(url);
+  expect(await recipes.count()).toBe(1);
+});
+
 it("keeps distinct posts, local drafts and case-sensitive social IDs separate", async () => {
   const { version, instructions, ...recipe } = snapshot;
   for (const sourceUrl of [

@@ -83,6 +83,26 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+it("keeps the selected recipe servings and commits sheet edits only on save", async () => {
+  const onSave = jest.fn();
+  const screen = await render(
+    <AddToPlanModal recipeId="recipe-1" initialServings={3} onSaveServings={onSave} />
+  );
+  expect(screen.getByLabelText("3 servings")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Increase servings"));
+  expect(screen.getByLabelText("4 servings")).toBeTruthy();
+  expect(onSave).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Add to Meal Plan"));
+  expect(mockAddToMealPlan).toHaveBeenCalledWith(expect.objectContaining({ servings: 4 }));
+  expect(onSave).toHaveBeenCalledWith(4);
+});
+
+it("keeps the recipe serving selection when the sheet is submitted unedited", async () => {
+  const screen = await render(<AddToPlanModal recipeId="recipe-1" initialServings={3} />);
+  await fireEvent.press(screen.getByText("Add to Meal Plan"));
+  expect(mockAddToMealPlan).toHaveBeenCalledWith(expect.objectContaining({ servings: 3 }));
+});
+
 it("keeps the meal-plan date wheel full width and saves the selected date", async () => {
   const screen = await render(<AddToPlanModal recipeId="recipe-1" />);
   await fireEvent.press(screen.getByLabelText("Open date picker"));

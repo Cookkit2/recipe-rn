@@ -1,3 +1,4 @@
+const { execFileSync } = require("node:child_process");
 const { summarizeHome } = require("../home-cohorts.cjs");
 const start = Date.UTC(2026, 0, 1);
 const dayMs = 86400000;
@@ -24,7 +25,7 @@ it("deduplicates out-of-order home visits and milestones and excludes immature u
     event("e", 1, "first_cook_started", "tabs"),
   ];
   const report = summarizeHome(events, start + 8 * dayMs);
-  expect(report.tabs.control).toEqual({
+  expect(report.tabs.control).toMatchObject({
     enrolled: 3,
     firstCook: { count: 1, eligible: 3 },
     d1: { count: 1, eligible: 2 },
@@ -48,4 +49,82 @@ it("separates trials and excludes mixed assignments, invalid dates, future event
   expect(result.tabs.control.enrolled + result.tabs.treatment.enrolled).toBe(0);
   expect(result.tonight.treatment.enrolled).toBe(1);
   expect(JSON.stringify(result)).not.toContain("hidden-id");
+});
+
+function signal(name, ms, attributes = {}) {
+  const row = event("a", 0, name, "control", "tabs", start + ms);
+  return { ...row, attributes: { ...row.attributes, ...attributes } };
+}
+
+it("summarizes Day 0 dwell and first taps from completed visits and out-of-order milestones", () => {
+  const events = [
+    signal("visit", 3000, { dwellMs: 3000 }),
+    signal("recipe_viewed", 3010, { taps: 8 }),
+    signal("recipe_viewed", 3005, { taps: 0 }),
+    signal("plan_added", 3015, { taps: 3 }),
+    signal("plan_added", 3050, { taps: 6 }),
+    signal("open", 0),
+    signal("open", 4000),
+    signal("visit", 5000, { dwellMs: 1000 }),
+    signal("visit", 5000, { dwellMs: 1000 }),
+    signal("visit", 6000, { dwellMs: -1 }),
+    signal("visit", 7000, { dwellMs: "3000" }),
+    signal("visit", dayMs + 9000, { dwellMs: 9000, day: 1 }),
+    event("b", 0),
+    event("c", 0, "open", "control", "tabs", start + 2 * dayMs),
+    event("c", 0, "cook_completed", "control", "tabs", start + 2 * dayMs),
+  ];
+  const group = summarizeHome(events, start + 2 * dayMs).tabs.control;
+  expect(group.dwellMs).toEqual({ count: 2, mean: 2000 });
+  expect(group.tapsToRecipe).toEqual({ count: 1, mean: 0 });
+  expect(group.tapsToPlan).toEqual({ count: 1, mean: 3 });
+  expect(group.cookCompleted).toEqual({ count: 0, eligible: 2 });
+  expect(group.d1).toEqual({ count: 0, eligible: 2 });
+});
+
+it("requires a Day 0 open before milestones and a valid assignment across all Home signals", () => {
+  const events = [
+    signal("first_cook_started", 20),
+    signal("cook_completed", 40),
+    signal("cook_completed", 30),
+    signal("open", 10),
+    signal("recipe_viewed", 15, { taps: -1 }),
+    signal("plan_added", 9, { taps: 2 }),
+    signal("trial_started", 15),
+    signal("trial_started", 16),
+    signal("paid_converted", dayMs, { day: 1 }),
+    event("b", 0, "first_cook_started"),
+    event("b", 0, "open", "control", "tabs", start + 20),
+    event("c", 0),
+    event("c", 0, "visit", "tabs"),
+    event("d", 0, "open", "control", "tabs", start + dayMs),
+    event("d", 1),
+  ];
+  const cutoff = start + 4 * dayMs;
+  const group = summarizeHome(events, cutoff).tabs.control;
+  expect(group.firstCook).toEqual({ count: 1, eligible: 3 });
+  expect(group.cookCompleted).toEqual({ count: 1, eligible: 3 });
+  expect(group.completedAfterStart).toEqual({ count: 1, eligible: 1 });
+  expect(group.d1).toEqual({ count: 0, eligible: 3 });
+  expect(group.tapsToRecipe).toEqual({ count: 0, mean: null });
+  expect(group.tapsToPlan).toEqual({ count: 0, mean: null });
+  expect(group.trialStarted).toBeNull();
+  expect(group.paidConverted).toBeNull();
+  const enabled = summarizeHome(events, cutoff, { billingActive: true }).tabs.control;
+  expect(enabled.trialStarted).toEqual({ count: 1, eligible: 3 });
+  expect(enabled.paidConverted).toEqual({ count: 0, eligible: 3 });
+});
+
+it("emits only aggregate NDJSON export results with explicit billing opt-in", () => {
+  const rows = [
+    event("private-install", 0, "open", "tonight", "tonight"),
+    event("private-install", 0, "paid_converted", "tonight", "tonight"),
+  ];
+  const output = execFileSync(
+    process.execPath,
+    [require.resolve("../home-cohorts.cjs"), "2026-01-02T00:00:00Z", "--billing-active"],
+    { encoding: "utf8", input: rows.map((row) => JSON.stringify(row)).join("\n") }
+  );
+  expect(JSON.parse(output).tonight.treatment.paidConverted).toEqual({ count: 1, eligible: 1 });
+  expect(output).not.toContain("private-install");
 });

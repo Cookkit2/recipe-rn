@@ -6,7 +6,8 @@ import { TEST_IDS } from "~/constants/test-ids";
 
 const push = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push }) }));
-jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 116 }));
+let mockHeaderHeight = 116;
+jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => mockHeaderHeight }));
 const mockPullSearch = {
   phase: "closed",
   focusEnabled: false,
@@ -37,7 +38,11 @@ jest.mock("~/lib/schedule-after-render", () => ({
   },
 }));
 jest.mock("~/components/Search/SearchPreview", () => ({ SearchPreview: () => null }));
-jest.mock("lucide-uniwind", () => ({ SparklesIcon: () => null }));
+jest.mock("lucide-uniwind", () => ({
+  SoupIcon: () => null,
+  IceCreamConeIcon: () => null,
+  MartiniIcon: () => null,
+}));
 jest.mock("~/components/ui/button", () => ({
   Button: (props: object) => <Pressable {...props} />,
 }));
@@ -45,6 +50,7 @@ jest.mock("~/components/ui/button", () => ({
 const pantry = {
   isRecipeOpen: true,
   updateRecipeOpen: jest.fn(),
+  snapToExpanded: jest.fn(),
   translateY: { value: 0 },
   context: { value: { y: 0 } },
   isGestureActive: { value: false },
@@ -53,9 +59,9 @@ const pantry = {
 };
 
 jest.mock("~/store/PantryContext", () => ({ usePantryStore: () => pantry }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 62, bottom: 34, left: 0, right: 0 }),
-}));
+const defaultInsets = { top: 62, bottom: 34, left: 0, right: 0 };
+let mockInsets = defaultInsets;
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mockInsets }));
 jest.mock("~/hooks/useDeviceCornerRadius", () => ({ __esModule: true, default: () => 64 }));
 jest.mock("expo-status-bar", () => ({ setStatusBarStyle: jest.fn() }));
 jest.mock("~/constants/curves", () => ({ CURVES: { "expressive.default.spatial": {} } }));
@@ -79,7 +85,15 @@ jest.mock("react-native-reanimated", () => ({
   __esModule: true,
   default: {
     View: require("react-native").View,
+    FlatList: require("react-native").FlatList,
     createAnimatedComponent: (component: unknown) => component,
+  },
+  LinearTransition: {
+    springify: jest.fn().mockReturnThis(),
+    damping: jest.fn().mockReturnThis(),
+    mass: jest.fn().mockReturnThis(),
+    stiffness: jest.fn().mockReturnThis(),
+    overshootClamping: jest.fn().mockReturnThis(),
   },
   useAnimatedStyle: (callback: () => unknown) => callback(),
   useDerivedValue: (callback: () => unknown) => ({ value: callback() }),
@@ -87,7 +101,21 @@ jest.mock("react-native-reanimated", () => ({
   withTiming: (value: number) => value,
 }));
 jest.mock("../RecipeButton", () => ({ __esModule: true, default: () => null }));
-jest.mock("../RecipeCategoryButtonGroup", () => ({ __esModule: true, default: () => null }));
+const mockUpdateTag = jest.fn();
+jest.mock("~/store/RecipeContext", () => ({
+  useRecipeStore: () => ({ selectedRecipeTags: [], updateRecipeTag: mockUpdateTag }),
+}));
+jest.mock("~/hooks/useColor", () => ({ useLightColors: () => ({}) }));
+jest.mock("~/hooks/queries/useRecipeQueries", () => ({}));
+jest.mock("sonner-native", () => ({}));
+jest.mock("../ImportRecipeDialog", () => () => null);
+jest.mock("~/components/ui/separator", () => ({ Separator: () => null }));
+jest.mock("~/utils/perf-budget-check", () => ({ markScreenReady: jest.fn() }));
+jest.mock("../IngredientItemCard", () => () => null);
+jest.mock("../IngredientCategoryButtonGroup", () => () => null);
+jest.mock("~/hooks/queries/usePantryCardQueries", () => ({
+  usePantryCardsByType: () => ({ data: [{ id: "tomato" }], isFetched: false }),
+}));
 jest.mock("~/components/Shared/GeometryObserver", () => ({
   __esModule: true,
   default: (props: object) => <View {...props} testID="native-geometry" />,
@@ -105,10 +133,11 @@ const mockIngredientMount = jest.fn();
 let mockOnPantryReady: (() => void) | undefined;
 jest.mock("../IngredientLists", () => ({
   __esModule: true,
-  default: ({ onReady }: { onReady?: () => void }) => {
-    mockOnPantryReady = onReady;
+  default: (props: { onReady?: () => void }) => {
+    mockOnPantryReady = props.onReady;
     require("react").useEffect(mockIngredientMount, []);
-    return null;
+    const List = jest.requireActual("../IngredientLists").default;
+    return <List {...props} />;
   },
 }));
 
@@ -207,6 +236,37 @@ it("keeps the prepared search surface until a canceled pull has faded out", asyn
 });
 
 describe("recipe drawer viewport", () => {
+  it("keeps pantry padding and chip expansion when only the header makes landscape compact", async () => {
+    const dimensions = jest.spyOn(require("react-native"), "useWindowDimensions");
+    const size = { width: 956, height: 440 };
+    dimensions.mockReturnValue({ ...size, scale: 3, fontScale: 1 });
+    mockInsets = { top: 0, bottom: 21, left: 59, right: 59 };
+    mockHeaderHeight = 32;
+    pantry.isRecipeOpen = false;
+    pantry.snapToExpanded.mockClear();
+    try {
+      const page = () => <PantryWrapper pullSearch={mockPullSearch as never} />;
+      const screen = await render(page());
+      await fireEvent(screen.getByTestId(TEST_IDS.home.screen), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, ...size } },
+      });
+      // 419pt before the toolbar, 375pt afterwards. Only the drawer fits.
+      expect(screen.queryByText("Cook next")).toBeNull();
+      const list = screen.getByTestId(TEST_IDS.home.pantryList);
+      expect(list.props.contentContainerStyle.paddingBottom).toBe(100 + mockInsets.bottom);
+      expect(list.props.contentInsetAdjustmentBehavior).toBe("automatic");
+      pantry.isRecipeOpen = true;
+      await screen.rerender(page());
+      await fireEvent.press(await screen.findByLabelText("Meal"));
+      expect(mockUpdateTag).toHaveBeenCalledWith("meal");
+      expect(pantry.snapToExpanded).toHaveBeenCalledTimes(1);
+    } finally {
+      dimensions.mockRestore();
+      mockInsets = defaultInsets;
+      mockHeaderHeight = 116;
+    }
+  });
+
   it.each([
     ["collapsed", false, 0],
     ["peek", true, 0],
@@ -324,5 +384,12 @@ it("rearranges around a native fold change without a window resize", async () =>
   expect(pane.width).toBe(843);
   expect(pane.top + pane.height).toBe(682);
   expect(screen.getByText("Cook next")).toBeTruthy();
+  const list = screen.getByTestId(TEST_IDS.home.pantryList);
+  expect(list.props.contentContainerStyle.paddingBottom).toBe(24);
+  expect(list.props.contentInsetAdjustmentBehavior).toBe("never");
+  pantry.snapToExpanded.mockClear();
+  await fireEvent.press(await screen.findByLabelText("Dessert"));
+  expect(mockUpdateTag).toHaveBeenCalledWith("dessert");
+  expect(pantry.snapToExpanded).not.toHaveBeenCalled();
   dimensions.mockRestore();
 });

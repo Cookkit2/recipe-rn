@@ -1,5 +1,10 @@
 import { scheduleExpiryNotifications } from "../expiry-notifications/expiry-notifications";
-import { nextKitchenReminders, syncKitchenReminders } from "../kitchen-reminders";
+import {
+  nextKitchenReminders,
+  syncKitchenReminders,
+  syncHouseholdExpiryReminders,
+} from "../kitchen-reminders";
+import { scheduleExpiryReengagementNotification } from "../expiry-notifications/expiry-reengagement";
 import {
   getScheduledNotifications,
   scheduleNotification,
@@ -19,11 +24,16 @@ jest.mock("../notification-service", () => ({
 jest.mock("~/data/db/DatabaseFacade", () => ({
   databaseFacade: {
     getCookingHistory: async () => [],
-    getAllStock: async () => [{ id: "x", name: "Tea", expiryDate: new Date(2030, 1, 1) }],
+    getAllStock: async () => [
+      { id: "x", name: "Tea", expiryDate: new Date(2030, 1, 1) },
+      { id: "private", name: "Rice", expiryDate: new Date(2030, 3, 1) },
+    ],
   },
 }));
 jest.mock("../expiry-notifications/expiry-reengagement", () => ({
+  EXPIRY_REENGAGEMENT_NOTIFICATION_ID: "expiry-reengagement",
   cancelExpiryReengagementNotification: jest.fn(),
+  scheduleExpiryReengagementNotification: jest.fn(),
 }));
 jest.mock("~/utils/notification-settings", () => ({
   notificationSettingsService: { getSettings: jest.fn() },
@@ -79,7 +89,47 @@ it("restores expiry alerts for existing stock when re-enabled", async () => {
   await syncKitchenReminders(true);
   expect(scheduleExpiryNotifications).toHaveBeenCalledWith([
     { id: "x", name: "Tea", expiry_date: new Date(2030, 1, 1) },
+    { id: "private", name: "Rice", expiry_date: new Date(2030, 3, 1) },
   ]);
+});
+
+it("drops departed stock, rebuilds mixed groups and leaves private and unrelated reminders alone", async () => {
+  jest.clearAllMocks();
+  jest.mocked(notificationSettingsService.getSettings).mockReturnValue({
+    enabled: true,
+    ingredientExpiry: true,
+    useSoon: true,
+    achievements: false,
+    challenges: false,
+    leftoverReminders: false,
+  });
+  const alert = (id: string, ingredientIds: string[]) => ({
+    identifier: "expiry-" + id,
+    content: { data: { type: "ingredient_expiry", ingredientIds } },
+  });
+  jest
+    .mocked(getScheduledNotifications)
+    .mockResolvedValue([
+      alert("removed", ["removed"]),
+      alert("shared", ["shared", "x"]),
+      alert("private", ["private"]),
+      { identifier: "expiry-legacy", content: {} },
+      { identifier: "plan_week", content: {} },
+      { identifier: "expiry-reengagement", content: { data: { type: "ingredient_expiry" } } },
+    ] as never);
+  await syncHouseholdExpiryReminders();
+  expect(
+    jest
+      .mocked(cancelNotification)
+      .mock.calls.map(([id]) => id)
+      .sort()
+  ).toEqual(["expiry-legacy", "expiry-removed", "expiry-shared"]);
+  expect(scheduleExpiryNotifications).toHaveBeenCalledTimes(1);
+  expect(scheduleExpiryNotifications).toHaveBeenCalledWith([
+    { id: "x", name: "Tea", expiry_date: new Date(2030, 1, 1) },
+  ]);
+  expect(scheduleExpiryReengagementNotification).toHaveBeenCalledTimes(1);
+  expect(scheduleNotification).not.toHaveBeenCalled();
 });
 
 it("does not schedule a deadline reminder after a challenge ends earlier that morning", () => {

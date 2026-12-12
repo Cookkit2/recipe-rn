@@ -4,10 +4,12 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "~/auth/AuthStore";
+import { syncHouseholdExpiryReminders } from "~/lib/notifications/kitchen-reminders";
 import { useHouseholdStore } from "~/store/HouseholdStore";
 import { householdRealtimeService as realtime } from "~/data/services/HouseholdRealtimeService";
 import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
+import { discardHouseholdCache } from "~/data/api/householdApi";
 import { householdQueryKeys } from "./queries/householdQueryKeys";
 import { useCurrentHousehold, useResolveHouseholdConflict } from "./queries/useHouseholdQueries";
 import { pantryQueryKeys } from "./queries/pantryQueryKeys";
@@ -33,7 +35,18 @@ export function useHouseholdSync() {
     };
   }, [conflict, id, user?.id, resolve]);
   useEffect(() => {
-    if (!user || user.isAnonymous || !id) return;
+    if (!user || user.isAnonymous || !id || !data) return;
+    // The pantry cache is device-wide. Discard results from the previous scope immediately,
+    // even when the network is offline and a normal sync refresh cannot run.
+    const resetPantry = () => {
+      void syncHouseholdExpiryReminders();
+      void client.resetQueries({ queryKey: pantryQueryKeys.all });
+      void client.resetQueries({ queryKey: recipeQueryKeys.availability() });
+      void client.resetQueries({ queryKey: recipeQueryKeys.available() });
+      void client.resetQueries({ queryKey: [...recipeQueryKeys.all, "shopping-list"] });
+    };
+    useHouseholdStore.getState().setCurrentHousehold(data, user.id);
+    resetPantry();
     let stopped = false;
     const syncKey = [...householdQueryKeys.sharedStock(id), user.id];
     void loadConflict(id).catch(() => {
@@ -43,6 +56,7 @@ export function useHouseholdSync() {
     let rerun = false;
     const refresh = () => {
       if (stopped) return;
+      void syncHouseholdExpiryReminders();
       void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
       void client.invalidateQueries({ queryKey: recipeQueryKeys.availability() });
     };
@@ -55,12 +69,21 @@ export function useHouseholdSync() {
       running = true;
       try {
         const member = await householdApi.getMembershipForUser(user.id);
-        if (stopped) return;
+        if (stopped || useAuthStore.getState().user?.id !== user.id) return;
         if (member?.household_id !== id) {
+          // A confirmed revocation takes precedence over cached results, even if the
+          // next lookup fails. Cancel older reads before clearing the membership.
+          stopped = true;
+          const current = [...householdQueryKeys.current(), user.id];
+          void client.cancelQueries({ queryKey: current, exact: true });
+          client.setQueryData(current, null);
           realtime.unsubscribe();
+          useHouseholdStore.getState().reset();
+          resetPantry();
           client.removeQueries({ queryKey: ["household", "cookbook", user.id] });
-          await client.invalidateQueries({ queryKey: householdQueryKeys.current() });
-          void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
+          // Detach this local membership first so the offline fallback cannot restore it.
+          await discardHouseholdCache(data, user.id);
+          await client.invalidateQueries({ queryKey: current, exact: true });
           return;
         }
         realtime.subscribe(id);
@@ -119,7 +142,8 @@ export function useHouseholdSync() {
       realtime.onChange = undefined;
       realtime.unsubscribe();
       useHouseholdStore.getState().reset();
+      resetPantry();
       client.removeQueries({ queryKey: ["household", "cookbook", user.id] });
     };
-  }, [client, user?.id, user?.isAnonymous, id]);
+  }, [client, user?.id, user?.isAnonymous, id, data]);
 }

@@ -4,6 +4,10 @@ import { notifyRecipeCatalogChanged } from "~/data/recipe-catalog-events";
 
 import { Q } from "@nozbe/watermelondb";
 import { normalizeVideoPostUrl } from "~/lib/recipe-scrapper/shared/video-source";
+import {
+  canonicalTikTokPost,
+  type ResolvedTikTokPost,
+} from "~/lib/recipe-scrapper/shared/tiktok-metadata";
 import Recipe, { RecipeType, type RecipeData } from "../models/Recipe";
 import RecipeStep, { type RecipeStepData } from "../models/RecipeStep";
 import RecipeIngredient, { type RecipeIngredientData } from "../models/RecipeIngredient";
@@ -17,7 +21,9 @@ import type { NutritionSource, DietaryTag } from "~/types/Nutrition";
 
 // Restrict matching to recognized posts. A shared Cookkit snapshot has its own
 // explicit ID, and two unrelated recipes can have the same title.
-function postKey(source?: string) {
+type PostKey = { platform: "youtube" | "instagram" | "tiktok"; id: string; short?: string };
+
+function postKey(source?: string): PostKey | undefined {
   if (!source) return;
   const normalized = normalizeVideoPostUrl(source);
   if (!normalized) return;
@@ -26,12 +32,40 @@ function postKey(source?: string) {
     return { platform: "youtube", id: url.searchParams.get("v")! };
   const id = url.pathname.split("/").filter(Boolean).pop();
   if (!id) return;
-  const platform = url.hostname.endsWith("instagram.com")
-    ? "instagram"
-    : url.hostname === "vm.tiktok.com" || url.hostname === "vt.tiktok.com"
-      ? url.hostname
-      : "tiktok";
-  return { platform, id };
+  if (url.hostname.endsWith("instagram.com")) return { platform: "instagram", id };
+  if (url.pathname.startsWith("/@")) return { platform: "tiktok", id };
+  const host = url.pathname.startsWith("/t/") ? "tiktok.com/t" : url.hostname;
+  return { platform: "tiktok", id, short: contentFingerprint([host, id]) };
+}
+
+// Remember only fingerprints of short codes and the verified public video ID.
+// This also covers mobile pages that publish an ID but omit the author's handle.
+const TIKTOK_ALIASES_KEY = "recipe-tiktok-aliases-v1";
+function tikTokAliases(short: string | undefined, post?: ResolvedTikTokPost) {
+  let aliases: Record<string, string> = {};
+  try {
+    const stored = storageFacade.get<Record<string, string>>(TIKTOK_ALIASES_KEY) ?? {};
+    aliases = Object.fromEntries(
+      Object.entries(stored).filter(
+        ([key, id]) => /^[a-f0-9]{16}$/.test(key) && typeof id === "string" && /^\d{5,25}$/.test(id)
+      )
+    );
+  } catch {
+    // Ignore malformed optional storage.
+  }
+  try {
+    if (short && post && /^\d{5,25}$/.test(post.id)) {
+      delete aliases[short];
+      aliases[short] = post.id;
+      storageFacade.set(
+        TIKTOK_ALIASES_KEY,
+        Object.fromEntries(Object.entries(aliases).slice(-256))
+      );
+    }
+  } catch {
+    // Cache failures must not prevent a recipe from being saved.
+  }
+  return aliases;
 }
 
 const CATALOG_SYNC_KEY = "recipe-catalog-sync-v2";
@@ -51,7 +85,7 @@ export interface RecipeSearchOptions extends SearchOptions {
 }
 
 export interface CreateRecipeWithDetailsData {
-  recipe: RecipeData & { id?: string };
+  recipe: RecipeData & { id?: string; resolvedTikTokPost?: ResolvedTikTokPost };
   steps?: RecipeStepData[];
   ingredients?: RecipeIngredientData[];
 }
@@ -437,25 +471,64 @@ export class RecipeRepository extends BaseRepository<Recipe> {
           : undefined;
       if (source) {
         // The lookup and insert share one serialized writer, including concurrent share intents.
+        const tiktok = source.platform === "tiktok";
+        const post = source.short ? incoming.resolvedTikTokPost : undefined;
+        const aliases = tiktok ? tikTokAliases(source.short, post) : {};
+        const postId = source.short ? aliases[source.short] : source.id;
+        const canonical = tiktok
+          ? canonicalTikTokPost(post?.url ?? incoming.sourceUrl!)
+          : undefined;
+        const canonicalUrl = canonical?.id === postId ? canonical?.url : undefined;
+        const filters = [
+          Q.where("source_url", Q.like("%" + Q.sanitizeLikeString(source.id) + "%")),
+        ];
+        if (source.short && postId)
+          filters.push(Q.where("source_url", Q.like("%/video/" + postId + "%")));
+        if (
+          postId &&
+          Object.entries(aliases).some(([key, id]) => key !== source.short && id === postId)
+        ) {
+          // Earlier ID-only imports may still use a short source URL.
+          for (const prefix of ["vt.tiktok.com/", "vm.tiktok.com/", "tiktok.com/t/"])
+            filters.push(Q.where("source_url", Q.like("%" + prefix + "%")));
+        }
         const candidates = await this.collection
           .query(
             Q.where("type", RecipeType.CONVERTED),
-            Q.where("source_url", Q.like("%" + Q.sanitizeLikeString(source.id) + "%"))
+            filters.length === 1 ? filters[0]! : Q.or(...filters)
           )
           .fetch();
-        const existing = candidates.find((row) => {
+        let existing: Recipe | undefined;
+        for (const row of candidates) {
           const key = postKey(row.sourceUrl);
-          return key?.platform === source.platform && key.id === source.id;
-        });
+          if (key?.platform !== source.platform) continue;
+          if (key.short) {
+            if (key.short === source.short || (postId && aliases[key.short] === postId))
+              existing ??= row;
+          } else if (key.id === postId) {
+            existing = row;
+            break;
+          }
+        }
         if (existing) {
-          if (!existing.imageUrl && incoming.imageUrl) {
+          const upgrade = canonicalUrl && postKey(existing.sourceUrl)?.short;
+          if (upgrade || (!existing.imageUrl && incoming.imageUrl)) {
             await existing.update((row) => {
-              row.imageUrl = incoming.imageUrl;
+              if (upgrade) row.sourceUrl = canonicalUrl;
+              if (!row.imageUrl && incoming.imageUrl) row.imageUrl = incoming.imageUrl;
             });
             notifyRecipeCatalogChanged();
           }
           return existing;
         }
+        if (tiktok)
+          return this.createRecipeWithDetailsRaw({
+            ...data,
+            recipe: {
+              ...incoming,
+              sourceUrl: canonicalUrl ?? normalizeVideoPostUrl(incoming.sourceUrl!),
+            },
+          });
       }
       return await this.createRecipeWithDetailsRaw(data);
     });

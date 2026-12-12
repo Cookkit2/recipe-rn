@@ -1,3 +1,4 @@
+import type { ResolvedTikTokPost } from "~/lib/recipe-scrapper/shared/tiktok-metadata";
 import type { Recipe as UIRecipe } from "~/types/Recipe";
 import { database } from "./database";
 import { ConsumptionLogRepository } from "./repositories/ConsumptionLogRepository";
@@ -85,6 +86,7 @@ export interface CreateRecipeData {
   difficultyStars: number;
   servings: number;
   sourceUrl?: string;
+  resolvedTikTokPost?: ResolvedTikTokPost;
   calories?: number;
   tags?: string[];
   type?: RecipeType;
@@ -498,6 +500,7 @@ class DatabaseFacade {
         difficultyStars: data.difficultyStars,
         servings: data.servings,
         sourceUrl: data.sourceUrl,
+        resolvedTikTokPost: data.resolvedTikTokPost,
         calories: data.calories,
         tags: data.tags || [],
         type: data.type,
@@ -656,6 +659,39 @@ class DatabaseFacade {
    */
   async getExpiringStock(days: number = 3): Promise<Stock[]> {
     return await this.stocks.getExpiringSoonItems(days);
+  }
+
+  // Share the same scoped stock and alias lookup as recipe availability,
+  // without loading images, category data or storage instructions.
+  async getExpiringFoods(days: number) {
+    const items = (await this.getExpiringStock(days)).filter(({ quantity }) => quantity > 0);
+    const aliases = await this.stockAliases(items);
+    return items.map(({ id, name, quantity }) => ({
+      id,
+      name,
+      quantity,
+      synonyms: aliases.get(id) ?? [],
+    }));
+  }
+
+  private async stockAliases(items: Stock[]) {
+    const batches: Promise<IngredientSynonym[]>[] = [];
+    for (let i = 0; i < items.length; i += 500) {
+      const ids = items.slice(i, i + 500).map((stock) => stock.id);
+      batches.push(
+        database
+          .get<IngredientSynonym>("ingredient_synonym")
+          .query(Q.where("stock_id", Q.oneOf(ids)))
+          .fetch()
+      );
+    }
+    const aliases = new Map<string, string[]>();
+    for (const { stockId, synonym } of (await Promise.all(batches)).flat()) {
+      const names = aliases.get(stockId) ?? [];
+      names.push(synonym);
+      aliases.set(stockId, names);
+    }
+    return aliases;
   }
 
   /**
@@ -1184,36 +1220,8 @@ class DatabaseFacade {
     try {
       const allStock = await this.stocks.findAll();
 
-      // Pre-fetch synonyms and categories for all stock items - Optimized to avoid N+1 queries
       const activeStock = allStock.filter((stock) => stock.quantity > 0);
-      const activeStockIds = activeStock.map((s) => s.id);
-
-      let allSynonyms: IngredientSynonym[] = [];
-
-      if (activeStockIds.length > 0) {
-        // Fetch synonyms in batches of 500 to avoid SQLite limits
-        const synonymBatches: Promise<IngredientSynonym[]>[] = [];
-        for (let i = 0; i < activeStockIds.length; i += 500) {
-          const batchIds = activeStockIds.slice(i, i + 500);
-          synonymBatches.push(
-            database
-              .get<IngredientSynonym>("ingredient_synonym")
-              .query(Q.where("stock_id", Q.oneOf(batchIds)))
-              .fetch()
-          );
-        }
-        const synonymResults = await Promise.all(synonymBatches);
-        allSynonyms = synonymResults.flat();
-      }
-
-      // Create lookup maps
-      const synonymsByStockId = new Map<string, string[]>();
-      allSynonyms.forEach((syn) => {
-        if (!synonymsByStockId.has(syn.stockId)) {
-          synonymsByStockId.set(syn.stockId, []);
-        }
-        synonymsByStockId.get(syn.stockId)?.push(syn.synonym);
-      });
+      const synonymsByStockId = await this.stockAliases(activeStock);
 
       const pantryItemsWithMetadata = activeStock
         .filter((stock) => !ingredientClarification(stock.name))

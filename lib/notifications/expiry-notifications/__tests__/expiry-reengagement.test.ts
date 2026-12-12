@@ -99,6 +99,15 @@ describe("scheduleExpiryReengagementNotification", () => {
     expect(opts.body).toContain("1 ingredient");
   });
 
+  it("points to the pantry without promising recipes when nothing matches", async () => {
+    nextResult = { recipes: [], expiringIngredientIds: new Set(["stock-1"]) };
+    await scheduleExpiryReengagementNotification();
+    const opts = scheduleNotification.mock.calls[0]![0];
+    expect(opts.data.recipeIds).toBeUndefined();
+    expect(opts.body).not.toContain("recipe");
+    expect(opts.body).toContain("pantry");
+  });
+
   it("is a no-op when the global enabled gate is off", async () => {
     settingsMock.enabled = false;
 

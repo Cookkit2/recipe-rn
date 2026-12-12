@@ -17,13 +17,14 @@ import useDeviceCornerRadius from "~/hooks/useDeviceCornerRadius";
 import { SNAP_THRESHOLD } from "~/constants/pantry";
 import { usePantryStore } from "~/store/PantryContext";
 import IngredientLists from "~/components/Pantry/IngredientLists";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { setStatusBarStyle } from "expo-status-bar";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
 import { SearchEntrance } from "~/components/Search/SearchEntrance";
 import { SearchPreview } from "~/components/Search/SearchPreview";
 import { scheduleAfterInitialRender } from "~/lib/schedule-after-render";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { FoldableGeometryContext } from "~/hooks/FoldableGeometryContext";
 import FoldableLayoutView from "~/components/Shared/FoldableLayoutView";
 import {
   clearLayoutRect,
@@ -75,16 +76,20 @@ function PantryContent({ pullSearch, tab, onSelectTab, showTonight }: PantryProp
   const { geometry } = layout;
   const { top, left, right, bottom } = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
-  const panes = resolvePaneArrangement(
-    geometry ?? {
+  // A short landscape window can fit two panes only before the toolbar is
+  // reserved. Give the lists, cards and filter chips the same usable bounds.
+  const contentGeometry = useMemo(() => {
+    if (!layout.isDualPane) return geometry;
+    const insets = geometry?.insets ?? { top, left, right, bottom };
+    return {
       width: layout.width,
       height: layout.height,
-      insets: { top, left, right, bottom: 0 },
-      regions: [],
-    },
-    headerHeight + 12
-  );
-  const isDualPane = layout.isDualPane && panes !== null;
+      insets: { ...insets, top: Math.max(insets.top, headerHeight + 12) },
+      regions: geometry?.regions ?? [],
+    };
+  }, [layout, geometry, headerHeight, top, left, right, bottom]);
+  const panes = contentGeometry && resolvePaneArrangement(contentGeometry);
+  const isDualPane = panes !== null;
   const safeBounds = geometry ? safeContentRect(geometry) : null;
   const singleBounds =
     geometry && safeBounds && !isDualPane
@@ -263,7 +268,7 @@ function PantryContent({ pullSearch, tab, onSelectTab, showTonight }: PantryProp
     };
   });
 
-  return (
+  const content = (
     <View collapsable={false} className="flex-1 bg-background">
       <Animated.View
         testID="pantry-home-content"
@@ -445,5 +450,11 @@ function PantryContent({ pullSearch, tab, onSelectTab, showTonight }: PantryProp
         )}
       </SearchEntrance>
     </View>
+  );
+
+  return (
+    <FoldableGeometryContext.Provider value={contentGeometry}>
+      {content}
+    </FoldableGeometryContext.Provider>
   );
 }

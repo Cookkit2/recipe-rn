@@ -26,6 +26,7 @@ function page(
 
 it("reads captions and published subtitles from the reported mobile TikTok page", () => {
   expect(extractTikTokMetadata(page(), url)).toEqual({
+    post: { id: "7538296153562008840" },
     title: "TikTok recipe",
     caption: "Egg 5, water 375 ml.",
     subtitles: [{ url: "https://v16-webapp.tiktok.com/captions.webvtt", language: "eng-US" }],
@@ -41,6 +42,17 @@ it.each([
 it("rejects unrelated pages and metadata for a different post", () => {
   expect(extractTikTokMetadata(page(), "https://attacker.test/post")).toBeUndefined();
   expect(extractTikTokMetadata(page(undefined, "1111111111111111111"), url)).toBeUndefined();
+});
+it("uses the published handle only when it forms an unambiguous public post URL", () => {
+  const short = "https://vt.tiktok.com/ZSguquYyJ/";
+  const html = page().replace('"desc":', '"author":{"uniqueId":"teefoodd"},"desc":');
+  expect(extractTikTokMetadata(html, short)?.post.url).toBe(url);
+  expect(
+    extractTikTokMetadata(html.replace("teefoodd", "other/video/12345?"), short)?.post.url
+  ).toBeUndefined();
+  expect(
+    extractTikTokMetadata(html.replace('"7538296153562008840"', "7538296153562008840"), short)
+  ).toBeUndefined();
 });
 it("extracts cue text without promoting notes, timestamps or styling into instructions", () => {
   expect(

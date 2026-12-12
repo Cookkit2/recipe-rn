@@ -20,7 +20,11 @@ export default function RecipeMeta({
   return (
     <View className="flex-column items-center justify-center gap-3 my-2">
       {totalMinutes > 0 && (
-        <View className="flex-row items-center gap-2">
+        <View
+          accessible
+          accessibilityLabel={`${readyByLabel.label}, ${totalMinutes} ${totalMinutes === 1 ? "minute" : "minutes"}`}
+          className="flex-row flex-wrap justify-center items-center gap-2"
+        >
           <ClockIcon className="text-muted-foreground" size={16} strokeWidth={3} />
           <P className="font-urbanist-medium text-foreground">{readyByLabel.label}</P>
           <P className="font-urbanist-regular text-muted-foreground font-bold">•</P>
@@ -28,7 +32,11 @@ export default function RecipeMeta({
         </View>
       )}
       {difficultyStars > 0 && (
-        <View className="flex-row items-center gap-1">
+        <View
+          accessible
+          accessibilityLabel={`Difficulty, ${difficultyStars} out of 5 stars`}
+          className="flex-row flex-wrap justify-center items-center gap-1"
+        >
           {Array.from({ length: difficultyStars }).map((_, i) => (
             <StarIcon
               key={i}

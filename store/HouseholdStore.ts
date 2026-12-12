@@ -5,6 +5,7 @@ import type HouseholdMember from "~/data/db/models/HouseholdMember";
 
 interface HouseholdState {
   currentHousehold: Household | null;
+  memberUserId: string | null;
   members: HouseholdMember[];
   isLoading: boolean;
   isSyncing: boolean;
@@ -14,7 +15,7 @@ interface HouseholdState {
   setConflict: (message: StockConflict | null) => void;
   realtimeConnected: boolean;
 
-  setCurrentHousehold: (household: Household | null) => void;
+  setCurrentHousehold: (household: Household, userId: string) => void;
   setMembers: (members: HouseholdMember[]) => void;
   setLoading: (loading: boolean) => void;
   setSyncing: (syncing: boolean) => void;
@@ -26,6 +27,7 @@ interface HouseholdState {
 
 export const useHouseholdStore = create<HouseholdState>((set) => ({
   currentHousehold: null,
+  memberUserId: null,
   members: [],
   isLoading: false,
   isSyncing: false,
@@ -35,7 +37,7 @@ export const useHouseholdStore = create<HouseholdState>((set) => ({
   setConflict: (conflict) => set({ conflict }),
   realtimeConnected: false,
 
-  setCurrentHousehold: (household) => set({ currentHousehold: household }),
+  setCurrentHousehold: (currentHousehold, memberUserId) => set({ currentHousehold, memberUserId }),
   setMembers: (members) => set({ members }),
   setLoading: (isLoading) => set({ isLoading }),
   setSyncing: (isSyncing) => set({ isSyncing }),
@@ -45,6 +47,7 @@ export const useHouseholdStore = create<HouseholdState>((set) => ({
   reset: () =>
     set({
       currentHousehold: null,
+      memberUserId: null,
       members: [],
       isLoading: false,
       isSyncing: false,

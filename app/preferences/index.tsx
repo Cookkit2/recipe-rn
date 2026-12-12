@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
 import { XIcon } from "lucide-uniwind";
 import React, { useContext } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import AllergySection from "~/components/Preferences/AllergySection";
@@ -59,19 +60,22 @@ function PreferenceForm() {
   };
 
   return (
-    <View className="flex-1 bg-background">
+    <KeyboardAvoidingView
+      automaticOffset
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <View className="flex-1 relative" style={frameStyle}>
         <Animated.ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: bottom + 72 + 24 }}
+          contentContainerStyle={{ paddingBottom: 24 }}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
           keyboardDismissMode="on-drag"
         >
           <View className="mt-24 mb-4 px-6">
             <H1 className="font-bowlby-one pt-2">Preferences</H1>
             <P className="font-urbanist-regular text-muted-foreground">
-              Fill in your preferences to get a tailored recipes.
+              Choose your preferences to personalize your recipes.
             </P>
           </View>
           <AppliancesSection />
@@ -89,7 +93,7 @@ function PreferenceForm() {
           </Button>
         </View>
         <View
-          className="absolute left-0 right-0 bottom-0 border-t border-border py-3 px-6 bg-background shadow-md"
+          className="border-t border-border py-3 px-6 bg-background shadow-md"
           style={{ paddingBottom: footerInset }}
         >
           <View className="flex-row items-center justify-between">
@@ -107,6 +111,6 @@ function PreferenceForm() {
           </View>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

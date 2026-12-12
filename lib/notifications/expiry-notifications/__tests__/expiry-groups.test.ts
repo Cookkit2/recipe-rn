@@ -61,3 +61,33 @@ it("schedules a plain expiry reminder offline even if recipe suggestions fail", 
     })
   );
 });
+
+it("attaches only relevant recipe links to each future group from one catalog lookup", async () => {
+  jest.clearAllMocks();
+  const suggestions = [
+    { id: "unrelated", ingredients: [{ name: "Milk powder" }] },
+    { id: "omelet", ingredients: [{ name: "Egg" }] },
+    { id: "salad", ingredients: [{ name: "Chopped kale" }] },
+    { id: "soup", ingredients: [{ name: "Green onions" }] },
+  ];
+  jest.mocked(recipeApi.getRecipeRecommendationsForExpiring).mockResolvedValueOnce({
+    recipes: suggestions.map((recipe) => ({ recipe })),
+    expiringIngredientIds: new Set(),
+  } as never);
+  await scheduleExpiryNotifications([
+    { id: "a", name: "Eggs", expiry_date: new Date(2040, 2, 1) },
+    { id: "b", name: "Fresh kale", expiry_date: new Date(2040, 2, 9) },
+    { id: "c", name: "Milk", expiry_date: new Date(2040, 2, 15) },
+    {
+      id: "d",
+      name: "Scallions",
+      expiry_date: new Date(2040, 2, 17),
+      synonyms: [{ id: "alias", synonym: "Green onion" }],
+    },
+    { id: "e", name: "Milk powder", quantity: 0, expiry_date: new Date(2040, 2, 20) },
+  ]);
+  expect(recipeApi.getRecipeRecommendationsForExpiring).toHaveBeenCalledTimes(1);
+  expect(
+    jest.mocked(scheduleNotification).mock.calls.map(([request]) => request.data?.recipeIds)
+  ).toEqual([["omelet"], ["salad"], undefined, ["soup"]]);
+});

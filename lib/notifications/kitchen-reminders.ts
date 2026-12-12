@@ -11,6 +11,7 @@ import {
 import {
   scheduleExpiryReengagementNotification,
   cancelExpiryReengagementNotification,
+  EXPIRY_REENGAGEMENT_NOTIFICATION_ID,
 } from "./expiry-notifications/expiry-reengagement";
 
 const kinds = ["plan_week", "return_to_pantry", "cook_again", "challenge_deadline"] as const;
@@ -54,7 +55,12 @@ async function reconcile(restoreExpiry: boolean) {
       await import("./expiry-notifications/expiry-notifications");
     const items = await databaseFacade.getAllStock();
     await scheduleExpiryNotifications(
-      items.map(({ id, name, expiryDate }) => ({ id, name, expiry_date: expiryDate ?? undefined }))
+      items.map(({ id, name, expiryDate, quantity }) => ({
+        id,
+        name,
+        quantity,
+        expiry_date: expiryDate ?? undefined,
+      }))
     );
   }
   if (settings.weeklyPlan)
@@ -105,8 +111,67 @@ async function reconcile(restoreExpiry: boolean) {
   else await cancelExpiryReengagementNotification();
 }
 
-// Serialize foreground and settings changes so an older task cannot undo an opt-out.
+// Pending requests outlive a session. Remove only expiry groups that include an
+// item the current pantry no longer has, preserving reminders for the rest.
+async function reconcileHouseholdExpiry() {
+  const requests = (await getScheduledNotifications()).filter(
+    ({ identifier, content }) =>
+      identifier !== EXPIRY_REENGAGEMENT_NOTIFICATION_ID &&
+      (content.data?.type === "ingredient_expiry" || identifier.startsWith("expiry-"))
+  );
+  const settings = notificationSettingsService.getSettings();
+  const enabled = settings.enabled && settings.ingredientExpiry;
+  if (requests.length) {
+    const visible = enabled ? await databaseFacade.getAllStock() : [];
+    const current = new Set(
+      visible.filter((item) => item.expiryDate && item.quantity !== 0).map((item) => item.id)
+    );
+    const rebuild = new Set<string>();
+    for (const request of requests) {
+      const ids = request.content.data?.ingredientIds;
+      // Older iOS requests may retain just the expiry-<stockId> identifier.
+      const group =
+        Array.isArray(ids) && ids.length
+          ? ids.filter((id): id is string => typeof id === "string")
+          : [request.identifier.slice("expiry-".length)];
+      if (group.length && group.every((id) => current.has(id))) continue;
+      await cancelNotification(request.identifier);
+      for (const id of group) if (current.has(id)) rebuild.add(id);
+    }
+    if (rebuild.size) {
+      const { scheduleExpiryNotifications } =
+        await import("./expiry-notifications/expiry-notifications");
+      await scheduleExpiryNotifications(
+        visible
+          .filter((item) => rebuild.has(item.id))
+          .map(({ id, name, expiryDate, quantity }) => ({
+            id,
+            name,
+            quantity,
+            expiry_date: expiryDate ?? undefined,
+          }))
+      );
+    }
+  }
+  if (enabled && settings.useSoon) await scheduleExpiryReengagementNotification();
+  else await cancelExpiryReengagementNotification();
+}
+
+// Serialize foreground, membership and settings changes so an older task cannot undo an opt-out.
 let pending = Promise.resolve();
+let householdQueued = false;
+export function syncHouseholdExpiryReminders() {
+  if (Platform.OS === "web" || householdQueued) return pending;
+  householdQueued = true;
+  pending = pending
+    .then(() => {
+      householdQueued = false;
+      return reconcileHouseholdExpiry();
+    })
+    .catch((error) => log.warn("Couldn't refresh household expiry reminders", error));
+  return pending;
+}
+
 export function syncKitchenReminders(restoreExpiry = false) {
   if (Platform.OS === "web") return pending;
   pending = pending
