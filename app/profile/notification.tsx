@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import React from "react";
 import { ScrollView, View, Switch } from "react-native";
 import { Card, CardContent } from "~/components/ui/card";
@@ -5,6 +6,7 @@ import { H4, P, Small } from "~/components/ui/typography";
 import { useNotificationSettings } from "~/hooks/useNotificationSettings";
 
 export default function NotificationScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const {
     settings,
     permission,
@@ -22,6 +24,7 @@ export default function NotificationScreen() {
 
   return (
     <ScrollView
+      style={horizontalInsets}
       contentInsetAdjustmentBehavior="automatic"
       className="bg-background"
       showsVerticalScrollIndicator={false}

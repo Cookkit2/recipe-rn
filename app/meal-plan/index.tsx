@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import React, { useCallback, useState } from "react";
 import { View, Modal, ScrollView, Switch, Platform, KeyboardAvoidingView } from "react-native";
 import { P } from "~/components/ui/typography";
@@ -23,6 +24,7 @@ import { log } from "~/utils/logger";
 import { toast } from "sonner-native";
 
 export default function MealPlanPage() {
+  const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
   const colors = useColors();
   const {
@@ -142,7 +144,7 @@ export default function MealPlanPage() {
   );
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen
         options={{
           headerShown: true,

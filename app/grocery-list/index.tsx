@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import type { ReactNode } from "react";
 import { View, FlatList, ActivityIndicator } from "react-native";
 import { H3, H4, P } from "~/components/ui/typography";
@@ -15,6 +16,7 @@ import useColors from "~/hooks/useColor";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function GroceryListPage() {
+  const horizontalInsets = useHorizontalSafeArea();
   const colors = useColors();
   const { isDualPane } = useFoldableLayout();
   const { selectedWeek, changeSelectedWeek } = useMealPlanCalendar();
@@ -123,7 +125,7 @@ export default function GroceryListPage() {
   }
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen
         options={{
           headerTransparent: false,
@@ -169,9 +171,10 @@ function GroceryListState({
   children: ReactNode;
 }) {
   const colors = useColors();
+  const horizontalInsets = useHorizontalSafeArea();
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen
         options={{
           headerTransparent: false,

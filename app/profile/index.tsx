@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import { useRouter } from "expo-router";
 import {
   UsersIcon,
@@ -116,6 +117,7 @@ const handleOpenRating = async () => {
 };
 
 export default function ProfileScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
   const { isDualPane, hingeGutter } = useFoldableLayout();
 
@@ -224,6 +226,7 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView
+      style={horizontalInsets}
       testID={TEST_IDS.profile.screen}
       contentInsetAdjustmentBehavior="automatic"
       className="flex-1 bg-background"

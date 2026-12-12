@@ -23,7 +23,7 @@ const renderRecipe = ({ item }: { item: Recipe }) => (
 export default function MyRecipesScreen() {
   const router = useRouter();
   const colors = useColors();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const { gridColumns } = useFoldableLayout();
   const { data: recipes = [], isPending, error, refetch } = useMyRecipes();
   const [search, setSearch] = useState("");
@@ -41,7 +41,7 @@ export default function MyRecipesScreen() {
   );
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={{ marginLeft: left, marginRight: right }}>
       <Stack.Screen
         options={{
           headerTitle: "My Recipes",

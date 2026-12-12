@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { MilkIcon, SaladIcon, SpeakerIcon } from "lucide-uniwind";
@@ -9,6 +10,7 @@ import AppliancesSection from "~/components/Preferences/AppliancesSection";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function PreferenceScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
   const { isDualPane, hingeGutter } = useFoldableLayout();
 
@@ -34,6 +36,7 @@ export default function PreferenceScreen() {
 
   return (
     <Animated.ScrollView
+      style={horizontalInsets}
       contentInsetAdjustmentBehavior="automatic"
       className="bg-background"
       showsVerticalScrollIndicator={false}

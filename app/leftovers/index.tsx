@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import { useState } from "react";
 import { View, ScrollView, ActivityIndicator, Alert } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -12,6 +13,7 @@ import useColors from "~/hooks/useColor";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function LeftoversPage() {
+  const horizontalInsets = useHorizontalSafeArea();
   const params = useLocalSearchParams<{ recipeId?: string; recipeName?: string; add?: string }>();
   const colors = useColors();
   const { isDualPane } = useFoldableLayout();
@@ -42,6 +44,7 @@ export default function LeftoversPage() {
       </Stack.Toolbar>
       {/* Keep the page's primary scroll view mounted across loading and empty states. */}
       <ScrollView
+        style={horizontalInsets}
         testID="leftovers-scroll"
         className="flex-1 bg-background"
         contentInsetAdjustmentBehavior="automatic"

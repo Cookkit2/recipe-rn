@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import { useState } from "react";
 import { Alert, FlatList, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
@@ -17,6 +18,7 @@ import { P } from "~/components/ui/typography";
 import ScrollAwarePressable from "~/components/Shared/ScrollAwarePressable";
 
 export default function HouseholdCookbook() {
+  const horizontalInsets = useHorizontalSafeArea();
   const { user } = useAuthState();
   const { data: household } = useCurrentHousehold();
   const householdId = household?.supabaseId;
@@ -60,7 +62,7 @@ export default function HouseholdCookbook() {
       }));
   const query = publishing ? mine : shared;
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen options={{ title: "Household cookbook" }} />
       {(!user || !householdId) && (
         <View className="p-6">

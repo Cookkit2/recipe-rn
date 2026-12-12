@@ -1,3 +1,5 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
+import { arePaywallsEnabled } from "~/utils/paywall-flags";
 import { useState } from "react";
 import { View, TextInput, Alert } from "react-native";
 import { useRouter } from "expo-router";
@@ -7,6 +9,7 @@ import { Button } from "~/components/ui/button";
 import { P } from "~/components/ui/typography";
 
 export default function CreateHouseholdScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const [name, setName] = useState("");
   const { isPro, isLoading } = useEntitlement();
   const router = useRouter();
@@ -25,7 +28,7 @@ export default function CreateHouseholdScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background p-6">
+    <View className="flex-1 bg-background p-6" style={horizontalInsets}>
       <P className="text-lg font-urbanist-bold mb-4">Create a Household</P>
 
       <TextInput
@@ -36,7 +39,7 @@ export default function CreateHouseholdScreen() {
         maxLength={50}
       />
 
-      {!isLoading && !isPro && (
+      {arePaywallsEnabled() && !isLoading && !isPro && (
         <P className="text-sm text-muted-foreground mb-4">This household can have two members.</P>
       )}
 

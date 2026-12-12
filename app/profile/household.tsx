@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import React, { useState } from "react";
 import { View, Alert, TextInput, ScrollView } from "react-native";
 import Clipboard from "@react-native-clipboard/clipboard";
@@ -23,6 +24,7 @@ import ListButton from "~/components/Shared/ListButton";
 import { toast } from "sonner-native";
 
 export default function HouseholdSettingsScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const [invite, setInvite] = useState("");
@@ -41,7 +43,7 @@ export default function HouseholdSettingsScreen() {
 
   if (!user || user.isAnonymous)
     return (
-      <View className="flex-1 bg-background p-6 gap-4">
+      <View style={horizontalInsets} className="flex-1 bg-background p-6 gap-4">
         <P>Sign in to share a pantry and cookbook across devices.</P>
         <Button onPress={() => router.push("/(auth)/sign-in")}>
           <P className="text-primary-foreground">Sign in</P>
@@ -50,7 +52,7 @@ export default function HouseholdSettingsScreen() {
     );
   if (isPending)
     return (
-      <View className="flex-1 bg-background p-6">
+      <View style={horizontalInsets} className="flex-1 bg-background p-6">
         <P>Checking household…</P>
       </View>
     );
@@ -63,6 +65,7 @@ export default function HouseholdSettingsScreen() {
   if (!household) {
     return (
       <ScrollView
+        style={horizontalInsets}
         className="flex-1 bg-background"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 24, gap: 16 }}
@@ -198,6 +201,7 @@ export default function HouseholdSettingsScreen() {
 
   return (
     <ScrollView
+      style={horizontalInsets}
       className="flex-1 bg-background"
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ padding: 24, paddingBottom: 64 }}
