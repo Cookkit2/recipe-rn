@@ -6,7 +6,7 @@ import { H1 } from "~/components/ui/typography";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
 import PantryHeaderActions from "./PantryHeaderActions";
 import { useFoldableLayout } from "~/hooks/useFoldableLayout";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 
 type PullSearch = ReturnType<typeof usePantryPullSearch>;
 
@@ -35,6 +35,7 @@ function HeaderFade({
 
 export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch }) {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const { isDualPane } = useFoldableLayout();
   const actions = [
     { label: "Search", icon: "magnifyingglass", onPress: () => pullSearch.open() },
@@ -46,7 +47,16 @@ export default function PantryHeader({ pullSearch }: { pullSearch: PullSearch })
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.View hidesSharedBackground>
           <HeaderFade pullSearch={pullSearch} testID="pantry-header-title">
-            <H1 className="font-bowlby-one pt-5 pb-2 pl-2">Pantry</H1>
+            <H1
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.15}
+              className={
+                fontScale > 1.3 ? "font-bowlby-one text-2xl pl-2" : "font-bowlby-one pt-5 pb-2 pl-2"
+              }
+            >
+              Pantry
+            </H1>
           </HeaderFade>
         </Stack.Toolbar.View>
       </Stack.Toolbar>

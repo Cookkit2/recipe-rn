@@ -11,7 +11,7 @@
 // =============================================================================
 
 import React, { useCallback, useEffect, useState } from "react";
-import { View, TextInput } from "react-native";
+import { View, TextInput, useWindowDimensions } from "react-native";
 import { H4, P, Small } from "~/components/ui/typography";
 import { storage } from "~/data";
 import { PREF_MACRO_TARGET_KEY } from "~/constants/storage-keys";
@@ -98,7 +98,7 @@ function MacroField({
         onChangeText={onChangeText}
         placeholder={placeholder}
         keyboardType="numeric"
-        className="h-10 rounded-lg bg-muted px-3 text-base font-urbanist-semibold text-foreground"
+        className="min-h-10 py-1 rounded-lg bg-muted px-3 text-base font-urbanist-semibold text-foreground"
         accessibilityLabel={label}
       />
     </View>
@@ -179,6 +179,7 @@ export function MacroTargetPanel({
   );
 
   const scale = Math.max(1, planDays);
+  const { fontScale } = useWindowDimensions();
   const hasProjection = !!projectedMacros;
   // Only show the readout if there's a projection AND at least one target set
   // (otherwise "projected vs —" is noise).
@@ -192,7 +193,7 @@ export function MacroTargetPanel({
           Optional — the planner will bias picks toward your goal.
         </Small>
       </View>
-      <View className="flex-row gap-2">
+      <View className={fontScale > 1.3 ? "gap-2" : "flex-row gap-2"}>
         <MacroField
           label="Calories"
           value={draft.calories}

@@ -8,6 +8,16 @@ jest.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
 }));
 
+it.each(["sm", "default", "lg"] as const)(
+  "lets %s text buttons grow beyond the default height",
+  async (size) => {
+    const screen = await render(<Button size={size} accessibilityLabel="Cook" />);
+    const classes = screen.getByRole("button").props.className;
+    expect(classes).toContain("min-h-");
+    expect(classes).not.toMatch(/(?:^|\s)(?:native:)?h-\d+/);
+  }
+);
+
 describe("loading button accessibility", () => {
   it("keeps loading disabled even if a caller passes disabled=false", async () => {
     const onPress = jest.fn();

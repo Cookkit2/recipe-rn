@@ -254,9 +254,9 @@ export default function MealPlanPage() {
                     disabled={servings === 1 || !!summary || generateWeekPlan.isPending}
                     onPress={() => setServings(servings - 1)}
                   >
-                    <P>−</P>
+                    <P maxFontSizeMultiplier={1.6}>−</P>
                   </Button>
-                  <P>
+                  <P className="flex-1 text-center">
                     {servings} {servings === 1 ? "serving" : "servings"}
                   </P>
                   <Button
@@ -266,7 +266,7 @@ export default function MealPlanPage() {
                     disabled={servings >= 20 || !!summary || generateWeekPlan.isPending}
                     onPress={() => setServings(servings + 1)}
                   >
-                    <P>+</P>
+                    <P maxFontSizeMultiplier={1.6}>+</P>
                   </Button>
                 </View>
                 <View pointerEvents={generateWeekPlan.isPending || summary ? "none" : "auto"}>

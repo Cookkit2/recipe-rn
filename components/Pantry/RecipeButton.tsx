@@ -49,12 +49,18 @@ export default function RecipeButton({ hidden = false }: { hidden?: boolean }) {
         size="lg"
         accessibilityLabel="Let's Cook"
         variant="secondary"
+        containerClassName="max-w-full"
         className="rounded-2xl border-continuous bg-foreground/80"
         onPress={onRecipeButtonPress}
       >
         <View className="flex-row items-center gap-2 justify-center">
           <ChefHatIcon className="text-background" size={18} strokeWidth={3} />
-          <H4 className="text-background font-urbanist-bold">Let's Cook</H4>
+          <H4
+            className="shrink text-background text-center font-urbanist-bold"
+            maxFontSizeMultiplier={2}
+          >
+            Let's Cook
+          </H4>
         </View>
       </Button>
     </Animated.View>
