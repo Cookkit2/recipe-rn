@@ -44,7 +44,13 @@ export function ConfirmationListPane({ embedded = false }: { embedded?: boolean 
   const onSaveAllIngredients = useCallback(async () => {
     try {
       setIsSavingIngredients(true);
-      await presentPaywallIfNeeded({ triggerSource: "ingredient_confirmation" });
+      if (
+        !(await presentPaywallIfNeeded({
+          triggerSource: "ingredient_confirmation",
+          advisory: true,
+        }))
+      )
+        return;
       const savedItems = await addPantryItemsWithMetadata.mutateAsync(completedItems);
 
       void queryClient.invalidateQueries({ queryKey: recipeQueryKeys.recommendations() });

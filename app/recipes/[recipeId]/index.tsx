@@ -204,7 +204,7 @@ function RecipeDetailsContent({
     handleToggleTipHelpful,
     isSubmittingReview,
     isSubmittingTip,
-  } = useRecipeReviewsAndTips(recipeId);
+  } = useRecipeReviewsAndTips(recipe.isCatalogRecipe ? recipeId : "");
 
   // Use optimized ingredient matching hook
   const { findMatch, countMatchingPantryItems, getMissingIngredients } = useIngredientMatcher({
@@ -480,7 +480,7 @@ function RecipeDetailsContent({
               </View>
             ) : undefined
           }
-          actions={Platform.OS === "ios" ? undefined : actions}
+          actions={actions}
         >
           <Animated.View style={contentAnimatedStyle}>
             <RecipeMeta
@@ -697,7 +697,7 @@ function RecipeDetailsContent({
       {!isDualPane && <TopBar scrollOffset={scrollOffset} title={displayedRecipe.title} />}
 
       {/* Bottom action bar */}
-      {(Platform.OS === "ios" || !isDualPane) && actions}
+      {!isDualPane && actions}
 
       <PortalHost name={ingredientPortalHost} />
 

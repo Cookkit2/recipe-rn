@@ -144,7 +144,7 @@
     "sharp": "^0.35.5",
     "ts-jest": "^29.4.15",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "ws": "^8.22.0"
+    "ws": "^8.23.2"
   },
   "resolutions": {
     "fast-uri": "^3.1.9"
@@ -157,7 +157,13 @@
     "expo-constants": "~58.0.12",
     "expo-linking": "~58.0.13",
     "expo-build-properties": "~58.0.11",
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "node-forge": "1.4.4",
+    "cross-spawn": "7.1.2",
+    "terser": "5.51.4",
+    "css-what": "8.1.0",
+    "glob": "14.0.7",
+    "minimatch": "11.0.12"
   },
   "private": true,
   "reanimated": {
@@ -181,7 +187,9 @@
   "patchedDependencies": {
     "react-native-reanimated-carousel@5.2.0": "patches/react-native-reanimated-carousel@5.2.0.patch",
     "braces@3.0.3": "patches/braces@3.0.3.patch",
-    "node-forge@1.4.0": "patches/node-forge@1.4.0.patch",
+    "babel-plugin-module-resolver@5.0.3": "patches/babel-plugin-module-resolver@5.0.3.patch",
+    "detox@20.51.4": "patches/detox@20.51.4.patch",
+    "rimraf@2.4.5": "patches/rimraf@2.4.5.patch",
     "sprintf-js@1.0.3": "patches/sprintf-js@1.0.3.patch",
     "file-type@16.5.4": "patches/file-type@16.5.4.patch",
     "stream-json@1.9.1": "patches/stream-json@1.9.1.patch",

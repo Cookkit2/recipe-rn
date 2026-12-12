@@ -164,8 +164,8 @@ describe("funnel-events: pure helpers", () => {
 
   describe("paywallResultToEvent", () => {
     it.each([
-      [PAYWALL_RESULT.PURCHASED, "trial_started"],
-      [PAYWALL_RESULT.RESTORED, "paid_converted"],
+      [PAYWALL_RESULT.PURCHASED, "purchase_completed"],
+      [PAYWALL_RESULT.RESTORED, "purchase_restored"],
       [PAYWALL_RESULT.CANCELLED, "paywall_dismissed"],
       [PAYWALL_RESULT.NOT_PRESENTED, "paywall_dismissed"],
       [PAYWALL_RESULT.ERROR, "paywall_error"],
@@ -190,8 +190,19 @@ describe("funnel-events: pure helpers", () => {
       expect(events).toContain("paid_converted");
     });
 
+    it("separates trial activation from trial to paid conversion", () => {
+      const trial = customerInfoFixture({ active: true, periodType: "TRIAL" });
+      expect(diffCustomerInfo(customerInfoFixture(), trial, ANCHOR).map((e) => e.type)).toEqual([
+        "entitlement_changed",
+        "trial_started",
+      ]);
+      expect(diffCustomerInfo(trial, customerInfoFixture({ active: true }), ANCHOR)).toEqual([
+        { type: "paid_converted" },
+      ]);
+    });
+
     it("emits subscription_cancelled when Pro goes inactive (Day-0)", () => {
-      const prev = customerInfoFixture({ active: true });
+      const prev = customerInfoFixture({ active: true, periodType: "TRIAL" });
       const next = customerInfoFixture({ active: false });
       const events = diffCustomerInfo(prev, next, ANCHOR, {
         now: ANCHOR.installAnchorTs + 2 * 60 * 60 * 1000, // 2h later
@@ -220,7 +231,7 @@ describe("funnel-events: pure helpers", () => {
         now: ANCHOR.installAnchorTs + 3 * 60 * 60 * 1000,
       }).map((e) => e.type);
       expect(events).toContain("subscription_cancelled");
-      expect(events).toContain("day0_trial_cancelled");
+      expect(events).not.toContain("day0_trial_cancelled");
     });
 
     it("emits subscription_refunded when a subscription's refundedAt newly appears", () => {
@@ -240,7 +251,7 @@ describe("funnel-events: pure helpers", () => {
       const events = diffCustomerInfo(null, customerInfoFixture({ active: true }), ANCHOR).map(
         (e) => e.type
       );
-      expect(events).toContain("paid_converted");
+      expect(events).toEqual([]);
       expect(() => diffCustomerInfo(undefined, undefined, ANCHOR)).not.toThrow();
     });
   });

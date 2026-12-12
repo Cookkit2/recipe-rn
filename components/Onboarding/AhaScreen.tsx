@@ -24,7 +24,7 @@ import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 export default function AhaScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const { markSeen } = useFirstRunAha();
   const { isDualPane } = useFoldableLayout();
 
@@ -81,7 +81,10 @@ export default function AhaScreen() {
     <View onLayout={() => markScreenReady("firstCook")} className="relative flex-1">
       <LinearGradient colors={[colors.border, colors.muted]} style={[StyleSheet.absoluteFill]} />
 
-      <View className="flex flex-1" style={{ paddingTop: top, paddingBottom: bottom }}>
+      <View
+        className="flex flex-1"
+        style={{ paddingTop: top, paddingBottom: bottom, paddingLeft: left, paddingRight: right }}
+      >
         {isLoading || pantry.isLoading ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={colors.foreground} />

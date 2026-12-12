@@ -6,6 +6,7 @@ import { useHouseholdStore } from "~/store/HouseholdStore";
 import { householdRealtimeService as realtime } from "~/data/services/HouseholdRealtimeService";
 import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
+import { householdQueryKeys } from "./queries/householdQueryKeys";
 import { useCurrentHousehold } from "./queries/useHouseholdQueries";
 import { pantryQueryKeys } from "./queries/pantryQueryKeys";
 import { recipeQueryKeys } from "./queries/recipeQueryKeys";
@@ -19,21 +20,27 @@ export function useHouseholdSync() {
     if (!user || user.isAnonymous || !id) return;
     let stopped = false;
     let running = false;
+    let rerun = false;
     const refresh = () => {
       if (stopped) return;
       void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
       void client.invalidateQueries({ queryKey: recipeQueryKeys.availability() });
     };
     const sync = async () => {
-      if (stopped || running || AppState.currentState !== "active" || !onlineManager.isOnline())
+      if (running) {
+        rerun = true;
         return;
+      }
+      if (stopped || AppState.currentState !== "active" || !onlineManager.isOnline()) return;
       running = true;
       try {
         const member = await householdApi.getMembershipForUser(user.id);
         if (stopped) return;
         if (member?.household_id !== id) {
           realtime.unsubscribe();
-          useHouseholdStore.getState().setSyncError("Household membership changed. Sync paused.");
+          client.removeQueries({ queryKey: ["household", "cookbook", user.id] });
+          await client.invalidateQueries({ queryKey: householdQueryKeys.current() });
+          void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
           return;
         }
         realtime.subscribe(id);
@@ -46,6 +53,10 @@ export function useHouseholdSync() {
             .setSyncError("Waiting for a connection. Cookkit will retry.");
       } finally {
         running = false;
+        if (rerun && !stopped) {
+          rerun = false;
+          void sync();
+        }
       }
     };
     realtime.onReconnect = () => void sync();

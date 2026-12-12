@@ -137,6 +137,7 @@ describe("useExperiment", () => {
       useExperiment("exp", variants)
     );
     expect(second.current.variant).toBe(firstVariant);
+    expect(emitFunnelEventMock).toHaveBeenCalledTimes(1);
     await unmountSecond();
   });
 

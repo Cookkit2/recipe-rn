@@ -103,9 +103,15 @@ async function getMemberCount(householdId: string): Promise<number> {
   return count ?? 0;
 }
 
-async function removeMember(userId: string): Promise<void> {
-  if (!guardSupabase()) return;
-  const { error } = await supabase!.from("household_members").delete().eq("user_id", userId);
+async function removeMember(userId: string, householdId: string): Promise<void> {
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
+  const { error } = await supabase!
+    .from("household_members")
+    .delete()
+    .eq("user_id", userId)
+    .eq("household_id", householdId)
+    .select("id")
+    .single();
   handleError(error);
 }
 
@@ -149,13 +155,13 @@ async function regenerateInviteCode(
 }
 
 async function getMembershipForUser(userId: string): Promise<Tables<"household_members"> | null> {
-  if (!guardSupabase()) return null;
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
   const { data, error } = await supabase!
     .from("household_members")
     .select("*")
     .eq("user_id", userId)
-    .single();
-  if (handleNullableError(error)) return null;
+    .maybeSingle();
+  handleError(error);
   return data;
 }
 

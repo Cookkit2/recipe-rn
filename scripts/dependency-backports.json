@@ -30,19 +30,6 @@
     }
   },
   {
-    "package": "node-forge",
-    "version": "1.4.0",
-    "advisories": ["GHSA-86w9-cpqp-85rv"],
-    "reason": "Require exactly one OID and optional empty primitive NULL in the nested DigestAlgorithm sequence.",
-    "patch": "patches/node-forge@1.4.0.patch",
-    "patchSha256": "ed291e22844c1feb80cbfa5ce0f0e48e9c15726bd0859eba5e9067b069d8b95a",
-    "files": {
-      "package.json": "a907bca8a62d97478062f2bd8ed5cd47d00b79385d3f08a8cad1c3bd7e3eb5bf",
-      "lib/rsa.js": "4bfba9a21256ecda994bd8da2a3163bd82b04190060503a5165b126c8aa79e7e",
-      "lib/asn1.js": "271047be6eab614060ef361cce2c8a92abf066c40fb329f44cfac3269214b912"
-    }
-  },
-  {
     "package": "sprintf-js",
     "version": "1.0.3",
     "advisories": ["GHSA-hp3w-g68c-fv3c"],

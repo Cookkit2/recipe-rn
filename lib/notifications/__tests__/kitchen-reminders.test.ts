@@ -1,3 +1,4 @@
+import { scheduleExpiryNotifications } from "../expiry-notifications/expiry-notifications";
 import { nextKitchenReminders, syncKitchenReminders } from "../kitchen-reminders";
 import {
   getScheduledNotifications,
@@ -6,6 +7,9 @@ import {
 } from "../notification-service";
 import { notificationSettingsService } from "~/utils/notification-settings";
 
+jest.mock("../expiry-notifications/expiry-notifications", () => ({
+  scheduleExpiryNotifications: jest.fn(),
+}));
 jest.mock("../notification-service", () => ({
   getScheduledNotifications: jest.fn(async () => []),
   scheduleNotification: jest.fn(),
@@ -13,7 +17,10 @@ jest.mock("../notification-service", () => ({
   getNotificationPermissions: async () => ({ granted: true }),
 }));
 jest.mock("~/data/db/DatabaseFacade", () => ({
-  databaseFacade: { getCookingHistory: async () => [] },
+  databaseFacade: {
+    getCookingHistory: async () => [],
+    getAllStock: async () => [{ id: "x", name: "Tea", expiryDate: new Date(2030, 1, 1) }],
+  },
 }));
 jest.mock("../expiry-notifications/expiry-reengagement", () => ({
   cancelExpiryReengagementNotification: jest.fn(),
@@ -59,4 +66,18 @@ it("keeps reminders opt-in, reschedules on return, and cancels only managed requ
   await syncKitchenReminders();
   expect(cancelNotification).toHaveBeenCalledTimes(1);
   expect(cancelNotification).toHaveBeenCalledWith("plan_week");
+});
+
+it("restores expiry alerts for existing stock when re-enabled", async () => {
+  jest.mocked(notificationSettingsService.getSettings).mockReturnValue({
+    enabled: true,
+    ingredientExpiry: true,
+    achievements: false,
+    challenges: false,
+    leftoverReminders: false,
+  });
+  await syncKitchenReminders(true);
+  expect(scheduleExpiryNotifications).toHaveBeenCalledWith([
+    { id: "x", name: "Tea", expiry_date: new Date(2030, 1, 1) },
+  ]);
 });

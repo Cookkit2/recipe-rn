@@ -41,10 +41,11 @@ export function useCurrentHousehold() {
  * - staleTime: 30 seconds for member data
  */
 export function useHouseholdMembers(householdId: string | undefined) {
+  const userId = useAuthStore((s) => s.user?.id);
   return useQuery({
-    queryKey: householdQueryKeys.members(householdId ?? ""),
+    queryKey: [...householdQueryKeys.members(householdId ?? ""), userId],
     queryFn: () => householdApiFunctions.fetchMembers(householdId!),
-    enabled: !!householdId,
+    enabled: !!householdId && !!userId,
     staleTime: 30 * 1000,
   });
 }

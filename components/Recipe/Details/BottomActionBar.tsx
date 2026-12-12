@@ -1,8 +1,7 @@
 import React from "react";
-import { Platform, View } from "react-native";
-import { Button } from "~/components//ui/button";
-import { H4 } from "~/components//ui/typography";
-import { Stack } from "expo-router";
+import { View } from "react-native";
+import { Button } from "~/components/ui/button";
+import { H4 } from "~/components/ui/typography";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Recipe } from "~/types/Recipe";
 import { Edit2Icon, HeartIcon } from "lucide-uniwind";
@@ -57,59 +56,12 @@ const BottomActionBar = ({
 
   if (hidden) return null;
 
-  if (Platform.OS === "ios") {
-    return (
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.Spacer />
-        {showFavorite && (
-          <Stack.Toolbar.Button
-            icon={isFavorite ? "heart.fill" : "heart"}
-            onPress={onToggleFavorite}
-            disabled={isTailoring}
-            accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
-          />
-        )}
-        {showEdit && (
-          <Stack.Toolbar.Button icon="square.and.pencil" onPress={onEdit} disabled={isTailoring}>
-            Edit
-          </Stack.Toolbar.Button>
-        )}
-        {showTailor && (
-          <Stack.Toolbar.Button
-            icon="sparkles"
-            onPress={onTailor}
-            disabled={isTailoring}
-            accessibilityLabel={isTailoring ? "Tailoring recipe" : "Tailor recipe to ingredients"}
-          >
-            {isTailoring ? "Tailoring…" : "Tailor"}
-          </Stack.Toolbar.Button>
-        )}
-        {showToggle && (
-          <Stack.Toolbar.Button
-            icon="arrow.triangle.2.circlepath"
-            onPress={onToggleMode}
-            disabled={isTailoring}
-            accessibilityLabel={toggleLabel}
-          >
-            {toggleLabel}
-          </Stack.Toolbar.Button>
-        )}
-        <CookAction
-          label="Cook"
-          accessibilityLabel="Start cooking recipe"
-          onPress={navigateToCookingSteps}
-        />
-        <Stack.Toolbar.Spacer />
-      </Stack.Toolbar>
-    );
-  }
-
   return (
     <View
       className={
         placement === "inline"
           ? "flex-row flex-wrap items-center justify-center gap-2"
-          : "absolute left-0 right-0 pt-3 flex-row items-center justify-center gap-2"
+          : "absolute left-0 right-0 pt-3 flex-row flex-wrap items-center justify-center gap-2"
       }
       style={
         placement === "floating"
@@ -173,6 +125,7 @@ const BottomActionBar = ({
       )}
       <CookAction
         label="Cook"
+        disabled={isTailoring}
         onPress={navigateToCookingSteps}
         accessibilityLabel="Start cooking recipe"
       />

@@ -62,6 +62,11 @@ export default function HouseholdCookbook() {
   return (
     <View className="flex-1 bg-background">
       <Stack.Screen options={{ title: "Household cookbook" }} />
+      {(!user || !householdId) && (
+        <View className="p-6">
+          <P>Join a household to open its cookbook.</P>
+        </View>
+      )}
       {!!user && !!householdId && (
         <FlatList
           data={items}

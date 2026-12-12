@@ -48,3 +48,13 @@ it("keeps upsert failures visible to the retry queue", async () => {
     householdApi.upsertSharedStock([{ id: "s1", name: "Milk", household_id: "h1" }])
   ).rejects.toMatchObject({ message: "network" });
 });
+
+it("scopes a removal to the verified household and reports denied deletes", async () => {
+  mockFetch.mockResolvedValueOnce(
+    new Response(JSON.stringify({ message: "no membership", code: "PGRST116" }), { status: 406 })
+  );
+  await expect(householdApi.removeMember("u1", "h1")).rejects.toMatchObject({ code: "PGRST116" });
+  const request = new URL(String(mockFetch.mock.calls[0][0]));
+  expect(request.searchParams.get("user_id")).toBe("eq.u1");
+  expect(request.searchParams.get("household_id")).toBe("eq.h1");
+});

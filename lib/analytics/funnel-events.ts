@@ -22,10 +22,11 @@ import * as Sentry from "@sentry/react-native";
 import type { CustomerInfo, PurchasesEntitlementInfo } from "react-native-purchases";
 import { PAYWALL_RESULT } from "react-native-purchases-ui";
 import { getInstallAnchor, type InstallAnchor } from "~/lib/install-anchor";
+import { activePro, PRO_ENTITLEMENT_ID } from "~/utils/pro-entitlement";
 import { arePaywallsEnabled } from "~/utils/paywall-flags";
 
 /** Must match RevenueCat dashboard entitlement id + ENTITLEMENT_IDENTIFIER in subscription-utils. */
-export const FUNNEL_ENTITLEMENT_ID = "Pro";
+export const FUNNEL_ENTITLEMENT_ID = PRO_ENTITLEMENT_ID;
 
 /** Single Sentry tag value so every funnel event can be sliced in one query. */
 export const FUNNEL_TAG = "funnel";
@@ -60,6 +61,8 @@ export type FunnelEventType =
   | "paywall_presented"
   | "paywall_dismissed"
   | "paywall_error"
+  | "purchase_completed"
+  | "purchase_restored"
   | "trial_started"
   | "paid_converted"
   | "day0_trial_cancelled"
@@ -160,9 +163,7 @@ export function isDay0Cancel(installAnchorTs: number, cancelTs: number): boolean
 
 /**
  * Maps a RevenueCat `PAYWALL_RESULT` to exactly one funnel event type.
- * `PURCHASED` becomes `trial_started` (intro/trial offerings are Cookkit's only
- * path) — the customerInfoUpdateListener later promotes it to `paid_converted`
- * once the entitlement actually goes active.
+ * Only entitlement period changes can distinguish a trial from a paid purchase.
  */
 export function paywallResultToEvent(
   result: PAYWALL_RESULT,
@@ -171,9 +172,9 @@ export function paywallResultToEvent(
 ): { type: FunnelEventType; triggerSource: FunnelTriggerSource } | null {
   switch (result) {
     case PAYWALL_RESULT.PURCHASED:
-      return { type: "trial_started", triggerSource };
+      return { type: "purchase_completed", triggerSource };
     case PAYWALL_RESULT.RESTORED:
-      return { type: "paid_converted", triggerSource };
+      return { type: "purchase_restored", triggerSource };
     case PAYWALL_RESULT.NOT_PRESENTED:
       return { type: "paywall_dismissed", triggerSource };
     case PAYWALL_RESULT.CANCELLED:
@@ -187,7 +188,7 @@ export function paywallResultToEvent(
 
 /** True when an active Pro entitlement exists on this CustomerInfo. */
 function hasActiveEntitlement(info: CustomerInfo | null | undefined): boolean {
-  return !!info?.entitlements?.active?.[FUNNEL_ENTITLEMENT_ID];
+  return !!activePro(info);
 }
 
 /**
@@ -215,24 +216,17 @@ export function diffCustomerInfo(
   const wasActive = hasActiveEntitlement(prev);
   const isActive = hasActiveEntitlement(next);
 
-  // Entitlement newly active → conversion / change.
-  if (!wasActive && isActive) {
-    events.push({ type: "entitlement_changed" });
-    events.push({ type: "paid_converted" });
-  } else if (wasActive && !isActive) {
-    // Entitlement went inactive.
-    events.push({ type: "subscription_cancelled" });
-    if (isDay0Cancel(anchor.installAnchorTs, now)) {
-      events.push({ type: "day0_trial_cancelled" });
-    }
-  }
+  // Treat the first listener value as a baseline. A cold start must not count as a purchase.
+  if (!prev || !next) return events;
+  const wasTrial = activePro(prev)?.periodType === "TRIAL";
+  const isTrial = activePro(next)?.periodType === "TRIAL";
+  if (!wasActive && isActive) events.push({ type: "entitlement_changed" });
+  if (!wasActive && isTrial) events.push({ type: "trial_started" });
+  if (isActive && !isTrial && (!wasActive || wasTrial)) events.push({ type: "paid_converted" });
 
-  // Unsubscribe detected (entitlement may still be active during the period).
-  const prevUnsub = unsubDetectedAt(prev);
-  const nextUnsub = unsubDetectedAt(next);
-  if (!prevUnsub && nextUnsub) {
+  if ((wasActive && !isActive) || (!unsubDetectedAt(prev) && unsubDetectedAt(next))) {
     events.push({ type: "subscription_cancelled" });
-    if (isDay0Cancel(anchor.installAnchorTs, now)) {
+    if ((wasTrial || isTrial) && isDay0Cancel(anchor.installAnchorTs, now)) {
       events.push({ type: "day0_trial_cancelled" });
     }
   }
@@ -246,7 +240,7 @@ export function diffCustomerInfo(
 }
 
 function proEntitlement(info: CustomerInfo | null | undefined): PurchasesEntitlementInfo | null {
-  return info?.entitlements?.active?.[FUNNEL_ENTITLEMENT_ID] ?? null;
+  return activePro(info);
 }
 
 function unsubDetectedAt(info: CustomerInfo | null | undefined): string | null {
@@ -410,6 +404,11 @@ async function sendToRevenueCat(event: FunnelEvent): Promise<void> {
   // not run. Awaiting it keeps that rejection on this function, which callers
   // already swallow. Leaving it floating surfaces as a LogBox toast.
   await Purchases.setAttributes({
+    ...(event.type === "experiment_exposed" &&
+    typeof event.experimentKey === "string" &&
+    typeof event.variant === "string"
+      ? { ["experiment_" + event.experimentKey]: event.variant }
+      : {}),
     [`funnel_last_event`]: event.type,
     [`funnel_last_event_ts`]: String(event.eventTs),
     [`funnel_${event.type}_ts`]: String(event.eventTs),
@@ -418,8 +417,14 @@ async function sendToRevenueCat(event: FunnelEvent): Promise<void> {
 
 // Convenience wrappers used at instrumented call sites.
 
-export function emitPaywallPresented(triggerSource: FunnelTriggerSource): void {
-  emitFunnelEvent("paywall_presented", { triggerSource });
+export function emitPaywallPresented(
+  triggerSource: FunnelTriggerSource,
+  offeringId?: string
+): void {
+  emitFunnelEvent("paywall_presented", {
+    triggerSource,
+    detail: { offeringId: offeringId ?? "current" },
+  });
 }
 
 export function emitAppFirstOpen(): void {

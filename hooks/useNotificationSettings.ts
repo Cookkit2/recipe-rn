@@ -58,7 +58,7 @@ export function useNotificationSettings() {
     (updates: Partial<NotificationSettings>) => {
       notificationSettingsService.updateSettings(updates);
       refreshSettings();
-      void syncKitchenReminders();
+      void syncKitchenReminders(updates.enabled === true || updates.ingredientExpiry === true);
       void leftoverApi
         .listActive()
         .then((items) => Promise.all(items.map((item) => syncLeftoverReminder(item))))

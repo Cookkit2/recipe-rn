@@ -32,7 +32,7 @@ export function nextKitchenReminders(now: Date, lastCook?: number, deadline?: nu
   };
 }
 
-async function reconcile() {
+async function reconcile(restoreExpiry: boolean) {
   const settings = notificationSettingsService.getSettings();
   const granted = settings.enabled && (await getNotificationPermissions()).granted;
   const requests = await getScheduledNotifications();
@@ -46,7 +46,18 @@ async function reconcile() {
       await cancelNotification(request.identifier);
     }
   }
-  if (!granted) return;
+  if (!granted) {
+    await cancelExpiryReengagementNotification();
+    return;
+  }
+  if (restoreExpiry && settings.ingredientExpiry) {
+    const { scheduleExpiryNotifications } =
+      await import("./expiry-notifications/expiry-notifications");
+    const items = await databaseFacade.getAllStock();
+    await scheduleExpiryNotifications(
+      items.map(({ id, name, expiryDate }) => ({ id, name, expiry_date: expiryDate ?? undefined }))
+    );
+  }
   if (settings.weeklyPlan)
     await scheduleNotification({
       id: "plan_week",
@@ -97,10 +108,10 @@ async function reconcile() {
 
 // Serialize foreground and settings changes so an older task cannot undo an opt-out.
 let pending = Promise.resolve();
-export function syncKitchenReminders() {
+export function syncKitchenReminders(restoreExpiry = false) {
   if (Platform.OS === "web") return pending;
   pending = pending
-    .then(reconcile)
+    .then(() => reconcile(restoreExpiry))
     .catch((error) => log.warn("Couldn't refresh kitchen reminders", error));
   return pending;
 }

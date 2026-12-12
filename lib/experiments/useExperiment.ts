@@ -8,7 +8,7 @@
  *     subscription product (configured in RC + App Store Connect, NOT here).
  *   - #725 paywall hardness is a property of which RC paywall/offering is
  *     presented via presentPaywallIfNeeded().
- *   - #723 (lifetime pricing) is the owner's hands in the RC dashboard.
+ *   - #723 uses a recommended annual offering in the RC dashboard.
  * This hook hands the caller a stable variant string; the caller maps it to
  * the appropriate RevenueCat offering / paywall config in subscription-utils.
  *
@@ -38,6 +38,13 @@ import { assignExperiment } from "./assignExperiment";
 // Raw MMKV namespace for persisted assignments. Kept local (not in
 // constants/storage-keys.ts) — these are analytics-only, like the install id.
 const ASSIGNMENT_KEY_PREFIX = "experiment:assignment:";
+
+export function trackExperimentExposure(key: string, variant: string) {
+  const seen = "experiment:exposed:" + key;
+  if (storage.get(seen) === variant) return;
+  emitFunnelEvent("experiment_exposed", { detail: { experimentKey: key, variant } });
+  storage.set(seen, variant);
+}
 
 export interface UseExperimentOptions {
   /**
@@ -116,9 +123,7 @@ export function useExperiment(
     if (loggedRef.current) return;
     loggedRef.current = true;
     try {
-      emitFunnelEvent("experiment_exposed", {
-        detail: { experimentKey: key, variant },
-      });
+      trackExperimentExposure(key, variant);
       setIsExposureLogged(true);
     } catch {
       // Analytics must never break the surrounding flow (issue #718 risk #2).

@@ -4,6 +4,7 @@ import { householdSyncService } from "~/data/services/HouseholdSyncService";
 import { householdRealtimeService } from "~/data/services/HouseholdRealtimeService";
 import { useAuthStore } from "~/auth/AuthStore";
 import { generateInviteCode } from "~/utils/invite-code";
+import { arePaywallsEnabled } from "~/utils/paywall-flags";
 import { readEntitlement } from "~/utils/subscription-utils";
 import { database } from "~/data/db/database";
 import { Q } from "@nozbe/watermelondb";
@@ -31,10 +32,19 @@ export const fetchCurrentHousehold = async (): Promise<Household | null> => {
   const local = myMembership
     ? await households.find(myMembership.householdId).catch(() => null)
     : null;
-  if (local) return local;
-
+  // Offline access is limited to the current member's own local household.
+  const membership = await householdApi.getMembershipForUser(user.id).catch((error) => {
+    if (local) return undefined;
+    throw error;
+  });
+  if (useAuthStore.getState().user?.id !== user.id) return null;
+  if (membership === undefined) return local;
+  if (local && membership?.household_id === local.supabaseId) return local;
+  if (local) {
+    householdRealtimeService.unsubscribe();
+    await discardHouseholdCache(local, user.id);
+  }
   // A second device has no local row yet. Restore only a server-confirmed membership.
-  const membership = await householdApi.getMembershipForUser(user.id);
   if (!membership) return null;
   const remote = await householdApi.getHouseholdById(membership.household_id);
   if (!remote || useAuthStore.getState().user?.id !== user.id) return null;
@@ -107,7 +117,7 @@ export const createHousehold = async (name: string): Promise<Household> => {
   const user = useAuthStore.getState().user;
   if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
-  const isPro = !!(await readEntitlement());
+  const isPro = !arePaywallsEnabled() || !!(await readEntitlement());
   const maxMembers = isPro ? 6 : 2;
 
   const inviteCode = generateInviteCode();
@@ -253,44 +263,35 @@ export const leaveHousehold = async (householdId: string): Promise<void> => {
   const user = useAuthStore.getState().user;
   if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
-  householdRealtimeService.unsubscribe();
-
-  await householdApi.removeMember(user.id);
-
-  // Remove shared stock from local DB
-  const stockCollection = database.collections.get("stock");
   const local = await database.get<Household>("household").find(householdId);
-  const householdStock = await stockCollection
-    .query(Q.where("household_id", local.supabaseId))
-    .fetch();
-  householdSyncService.forgetHousehold(local.supabaseId);
-
-  await database.write(async () => {
-    const batchOps: import("@nozbe/watermelondb").Model[] = [];
-
-    // Remove household member record
-    const memberCollection = database.collections.get("household_member");
-    const memberships = await memberCollection.query(Q.where("user_id", user.id)).fetch();
-    const myMembership = memberships[0];
-    if (myMembership) {
-      batchOps.push(myMembership.prepareDestroyPermanently());
-    }
-
-    // Remove shared stock items from local DB (they stay in Supabase for other members)
-    const stockOps = householdStock.map((stock) => stock.prepareDestroyPermanently());
-    batchOps.push(...stockOps);
-
-    // Remove household record
-    try {
-      const household = await database.collections.get("household").find(householdId);
-      batchOps.push(household.prepareDestroyPermanently());
-    } catch {}
-
-    if (batchOps.length > 0) {
-      await database.batch(batchOps);
-    }
-  });
+  const member = await householdApi.getMembershipForUser(user.id);
+  if (member?.household_id !== local.supabaseId) throw new Error("Household membership changed.");
+  await householdApi.removeMember(user.id, local.supabaseId);
+  householdRealtimeService.unsubscribe();
+  await discardHouseholdCache(local, user.id);
 };
+
+async function discardHouseholdCache(local: Household, userId: string) {
+  householdSyncService.forgetHousehold(local.supabaseId);
+  await database.write(async () => {
+    const members = await database
+      .get<HouseholdMember>("household_member")
+      .query(Q.where("household_id", local.id))
+      .fetch();
+    const mine = members.filter((row) => row.userId === userId);
+    if (!mine.length) return;
+    const items = await database
+      .get<Stock>("stock")
+      .query(Q.where("household_id", local.supabaseId))
+      .fetch();
+    // Leave personal rows alone and retain recoverable local tombstones for shared items.
+    await database.batch([
+      ...mine.map((row) => row.prepareDestroyPermanently()),
+      ...items.map((row) => row.prepareMarkAsDeleted()),
+      ...(members.length === mine.length ? [local.prepareDestroyPermanently()] : []),
+    ]);
+  });
+}
 
 /**
  * Dissolve (delete) current household (admin only)
@@ -330,6 +331,7 @@ export const dissolveHousehold = async (
       batchOps.push(
         stock.prepareUpdate((record) => {
           (record as Stock).householdId = undefined;
+          (record as Stock).addedByUserId = undefined;
         })
       );
     }
@@ -390,7 +392,9 @@ export const removeMember = async (memberUserId: string): Promise<void> => {
   const user = useAuthStore.getState().user;
   if (!user || user.isAnonymous) throw new Error("Sign in to manage a household.");
 
-  await householdApi.removeMember(memberUserId);
+  const membership = await householdApi.getMembershipForUser(user.id);
+  if (!membership) throw new Error("Household membership changed.");
+  await householdApi.removeMember(memberUserId, membership.household_id);
 
   // Remove local member record
   const memberCollection = database.collections.get("household_member");

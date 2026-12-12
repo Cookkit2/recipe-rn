@@ -1,4 +1,4 @@
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "~/components/ui/button";
 import { ChefHatIcon } from "lucide-uniwind";
@@ -8,12 +8,11 @@ import { CURVES } from "~/constants/curves";
 import { usePantryStore } from "~/store/PantryContext";
 import { storage } from "~/data";
 import { PREFERENCE_COMPLETED_KEY } from "~/constants/storage-keys";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useState } from "react";
-import CookAction from "~/components/Shared/CookAction";
 
 export default function RecipeButton({ hidden = false }: { hidden?: boolean }) {
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const router = useRouter();
   const { isRecipeOpen, updateRecipeOpen } = usePantryStore();
   const [isFirstTime, setIsFirstTime] = useState(!storage.get(PREFERENCE_COMPLETED_KEY));
@@ -36,28 +35,19 @@ export default function RecipeButton({ hidden = false }: { hidden?: boolean }) {
     updateRecipeOpen(!isRecipeOpen);
   };
 
-  if (Platform.OS === "ios") {
-    if (hidden || isRecipeOpen) return null;
-    return (
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.Spacer />
-        <CookAction
-          label="Let's Cook"
-          accessibilityLabel="Let's Cook"
-          onPress={onRecipeButtonPress}
-        />
-        <Stack.Toolbar.Spacer />
-      </Stack.Toolbar>
-    );
-  }
+  if (hidden) return null;
 
   return (
     <Animated.View
       className="absolute left-0 right-0 flex-row justify-center"
-      style={[{ bottom: bottom + 8 }, recipeButtonStyle]}
+      style={[{ bottom: bottom + 8, paddingLeft: left, paddingRight: right }, recipeButtonStyle]}
+      accessibilityElementsHidden={isRecipeOpen}
+      importantForAccessibility={isRecipeOpen ? "no-hide-descendants" : "auto"}
+      pointerEvents={isRecipeOpen ? "none" : "box-none"}
     >
       <Button
         size="lg"
+        accessibilityLabel="Let's Cook"
         variant="secondary"
         className="rounded-2xl border-continuous bg-foreground/80"
         onPress={onRecipeButtonPress}

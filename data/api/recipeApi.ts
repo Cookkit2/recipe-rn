@@ -101,8 +101,7 @@ const getRecipeByIdCore = async (id: string): Promise<Recipe | null> => {
   const dbRecipe = await databaseFacade.getRecipeById(id);
   if (!dbRecipe) return null;
   const recipe = await convertDbRecipeToUIRecipe(dbRecipe);
-  log.info("Found recipe in DB:", recipe.ingredients);
-  return recipe;
+  return { ...recipe, isCatalogRecipe: dbRecipe.type === RecipeType.STANDARD };
 };
 
 const searchRecipesCore = async (

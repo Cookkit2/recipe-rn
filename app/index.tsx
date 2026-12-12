@@ -21,11 +21,7 @@ export default function PantryPage() {
   );
   const onboardingCompleted = IS_E2E ? true : storage.get<boolean>(ONBOARDING_COMPLETED_KEY);
 
-  // Dark-launched first-session "aha" surface (issue #720). ADDITIVE: only
-  // renders when the `onboarding_aha` flag is enabled AND onboarding is done
-  // AND the surface hasn't been seen. Flag defaults off (and off-while-loading),
-  // so the existing home is unchanged unless explicitly enabled. E2E bypasses
-  // it via IS_E2E short-circuit (the flag stays off in E2E builds).
+  // An explicit tutorial marker enrolls new installs. Returning installs keep their Pantry.
   const { shouldShow: shouldShowAha } = useFirstRunAha();
 
   if (!onboardingCompleted) {
