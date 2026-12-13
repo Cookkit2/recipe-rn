@@ -19,7 +19,7 @@
  */
 
 import * as Sentry from "@sentry/react-native";
-import type { CustomerInfo, PurchasesEntitlementInfo } from "react-native-purchases";
+import type { CustomerInfo } from "react-native-purchases";
 import { PAYWALL_RESULT } from "react-native-purchases-ui";
 import { getInstallAnchor, type InstallAnchor } from "~/lib/install-anchor";
 import { activePro, PRO_ENTITLEMENT_ID } from "~/utils/pro-entitlement";
@@ -143,7 +143,7 @@ export interface FunnelEvent extends FunnelEventBase {
   event: FunnelEventType;
 }
 
-/** Terminal funnel steps — `paid_converted` should only fire once per install. */
+/** Terminal funnel steps are counted once per customer on an install. */
 const TERMINAL_EVENT_TYPES: ReadonlySet<FunnelEventType> = new Set([
   "paid_converted",
   "subscription_refunded",
@@ -159,7 +159,7 @@ const TERMINAL_EVENT_TYPES: ReadonlySet<FunnelEventType> = new Set([
  * fixture both 2h (Day-0) and 26h (not Day-0) scenarios deterministically.
  */
 export function isDay0Cancel(installAnchorTs: number, cancelTs: number): boolean {
-  return cancelTs - installAnchorTs <= DAY0_WINDOW_MS;
+  return cancelTs >= installAnchorTs && cancelTs - installAnchorTs <= DAY0_WINDOW_MS;
 }
 
 /**
@@ -187,89 +187,185 @@ export function paywallResultToEvent(
   }
 }
 
-/** True when an active Pro entitlement exists on this CustomerInfo. */
-function hasActiveEntitlement(info: CustomerInfo | null | undefined): boolean {
-  return !!activePro(info);
+/** No receipt, product identifier, or raw account identifier is persisted. */
+type SubscriptionSnapshot = {
+  observedAt: number;
+  state: "none" | "trial" | "paid";
+  cancelledAt: number;
+  refundedAt: number;
+};
+
+type ExposureLookup = (
+  productId: string,
+  scope: string
+) => { experimentKey: string; variant: string; offeringId: string } | undefined;
+
+function timestamp(iso?: string | null, millis?: number | null): number {
+  return millis && Number.isFinite(millis) ? millis : Date.parse(iso ?? "") || 0;
 }
 
-/**
- * Derive funnel events by diffing a new CustomerInfo against the previous one.
- *
- * Heuristic signals (documented per issue #718 risks — treat Day-0-cancel as
- * approximate until validated against the RC dashboard):
- *  - entitlement gone inactive, or `unsubscribeDetectedAt` newly set
- *    → `subscription_cancelled` (Day-0 variant when within DAY0_WINDOW_MS)
- *  - a subscription's `refundedAt` newly set → `subscription_refunded`
- *  - entitlement newly active → `entitlement_changed` + `paid_converted`
- *
- * Pure: takes both CustomerInfos + an explicit anchor so the suite can fixture
- * transitions without touching storage or RevenueCat.
- */
+function observeSubscription(info: CustomerInfo) {
+  const active = activePro(info);
+  // An expired receipt can still identify the product and when auto-renewal stopped.
+  const all = info.entitlements?.all;
+  const pro =
+    active ??
+    all?.[PRO_ENTITLEMENT_ID] ??
+    all?.Pro ??
+    (all?.["DoneDish Pro"]?.isSandbox === true ? all["DoneDish Pro"] : null);
+  let refundedAt = 0;
+  let refundProduct: string | undefined;
+  for (const sub of Object.values(info.subscriptionsByProductIdentifier ?? {})) {
+    const at = timestamp(sub.refundedAt);
+    if (at > refundedAt) {
+      refundedAt = at;
+      refundProduct = sub.productIdentifier;
+    }
+  }
+  const snapshot: SubscriptionSnapshot = {
+    observedAt: timestamp(info.requestDate),
+    state: !active ? "none" : active.periodType === "TRIAL" ? "trial" : "paid",
+    cancelledAt: timestamp(pro?.unsubscribeDetectedAt, pro?.unsubscribeDetectedAtMillis),
+    refundedAt,
+  };
+  return { snapshot, pro, refundProduct };
+}
+
+/** Compare only observations for one customer. Use the receipt time, not when the app reopened. */
+function subscriptionChanges(
+  prev: SubscriptionSnapshot,
+  { snapshot: next, pro, refundProduct }: ReturnType<typeof observeSubscription>,
+  anchor: InstallAnchor,
+  now = next.observedAt
+) {
+  const changes: Array<{ type: FunnelEventType; at: number; productId?: string }> = [];
+  const productId = pro?.productIdentifier;
+  const afterBaseline = (at: number) => at > prev.observedAt && at >= anchor.installAnchorTs;
+  const activated = prev.state === "none" && next.state !== "none";
+  if (activated) changes.push({ type: "entitlement_changed", at: now, productId });
+
+  // Restoring, receiving family access, and renewing an existing paid plan
+  // must not count as new purchases. A trial conversion is itself a renewal.
+  const purchase = timestamp(pro?.latestPurchaseDate, pro?.latestPurchaseDateMillis);
+  const original = timestamp(pro?.originalPurchaseDate, pro?.originalPurchaseDateMillis);
+  if (
+    pro?.ownershipType === "PURCHASED" &&
+    afterBaseline(purchase) &&
+    (prev.state === "trial" || afterBaseline(original))
+  ) {
+    if (activated && next.state === "trial")
+      changes.push({ type: "trial_started", at: purchase, productId });
+    if (prev.state !== "paid" && next.state === "paid")
+      changes.push({ type: "paid_converted", at: purchase, productId });
+  }
+
+  const refund = next.refundedAt > prev.refundedAt && afterBaseline(next.refundedAt);
+  const unsubscribed = next.cancelledAt > prev.cancelledAt && afterBaseline(next.cancelledAt);
+  const lapsed = prev.state !== "none" && next.state === "none" && !prev.cancelledAt && !refund;
+  if (unsubscribed || lapsed) {
+    const at = unsubscribed ? next.cancelledAt : now;
+    changes.push({ type: "subscription_cancelled", at, productId });
+    if (
+      (prev.state === "trial" || next.state === "trial") &&
+      isDay0Cancel(anchor.installAnchorTs, at)
+    ) {
+      changes.push({ type: "day0_trial_cancelled", at, productId });
+    }
+  }
+  if (refund)
+    changes.push({ type: "subscription_refunded", at: next.refundedAt, productId: refundProduct });
+  return changes;
+}
+
 export function diffCustomerInfo(
   prev: CustomerInfo | null | undefined,
   next: CustomerInfo | null | undefined,
   anchor: InstallAnchor,
   opts?: { now?: number }
 ): Array<{ type: FunnelEventType; triggerSource?: FunnelTriggerSource }> {
-  const now = opts?.now ?? Date.now();
-  const events: Array<{ type: FunnelEventType; triggerSource?: FunnelTriggerSource }> = [];
-
-  const wasActive = hasActiveEntitlement(prev);
-  const isActive = hasActiveEntitlement(next);
-
-  // Treat the first listener value as a baseline. A cold start must not count as a purchase.
-  if (!prev || !next) return events;
-  const wasTrial = activePro(prev)?.periodType === "TRIAL";
-  const isTrial = activePro(next)?.periodType === "TRIAL";
-  if (!wasActive && isActive) events.push({ type: "entitlement_changed" });
-  if (!wasActive && isTrial) events.push({ type: "trial_started" });
-  if (isActive && !isTrial && (!wasActive || wasTrial)) events.push({ type: "paid_converted" });
-
-  if ((wasActive && !isActive) || (!unsubDetectedAt(prev) && unsubDetectedAt(next))) {
-    events.push({ type: "subscription_cancelled" });
-    if ((wasTrial || isTrial) && isDay0Cancel(anchor.installAnchorTs, now)) {
-      events.push({ type: "day0_trial_cancelled" });
-    }
-  }
-
-  // Refund detected on any subscription.
-  if (hasNewRefund(prev, next)) {
-    events.push({ type: "subscription_refunded" });
-  }
-
-  return events;
+  if (!prev?.originalAppUserId || prev.originalAppUserId !== next?.originalAppUserId) return [];
+  return subscriptionChanges(
+    observeSubscription(prev).snapshot,
+    observeSubscription(next),
+    anchor,
+    opts?.now
+  ).map(({ type }) => ({ type }));
 }
 
-function proEntitlement(info: CustomerInfo | null | undefined): PurchasesEntitlementInfo | null {
-  return activePro(info);
-}
-
-function unsubDetectedAt(info: CustomerInfo | null | undefined): string | null {
-  return proEntitlement(info)?.unsubscribeDetectedAt ?? null;
-}
-
-/** True if any subscription's `refundedAt` is newly present on `next`. */
-function hasNewRefund(
-  prev: CustomerInfo | null | undefined,
-  next: CustomerInfo | null | undefined
-): boolean {
-  const prevRefunds = refundSet(prev);
-  const nextRefunds = refundSet(next);
-  for (const key of nextRefunds) {
-    if (!prevRefunds.has(key)) return true;
+/** Local-only scope. Never attach the digest to an analytics payload. */
+export async function customerScope(
+  info: CustomerInfo,
+  anchor: InstallAnchor
+): Promise<string | undefined> {
+  if (!arePaywallsEnabled() || !info.originalAppUserId?.trim() || !anchor.installId) return;
+  try {
+    const [{ useAuthStore }, Crypto] = await Promise.all([
+      import("~/auth/AuthStore"),
+      import("expo-crypto"),
+    ]);
+    const { user } = useAuthStore.getState();
+    const account = user && !user.isAnonymous ? user.id : null;
+    return await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      JSON.stringify([anchor.installId, info.originalAppUserId, account])
+    );
+  } catch {
+    return undefined;
   }
-  return false;
 }
 
-function refundSet(info: CustomerInfo | null | undefined): Set<string> {
-  const set = new Set<string>();
-  const subs = info?.subscriptionsByProductIdentifier;
-  if (!subs) return set;
-  for (const key of Object.keys(subs)) {
-    const sub = subs[key];
-    if (sub && sub.refundedAt) set.add(`${key}:${sub.refundedAt}`);
-  }
-  return set;
+// Keep the order of asynchronous scopes, initial fetches and listener callbacks.
+let pendingObservation = Promise.resolve();
+export function observeCustomerInfo(
+  info: CustomerInfo,
+  anchor: InstallAnchor,
+  lookup?: ExposureLookup
+): Promise<void> {
+  const scopePromise = customerScope(info, anchor);
+  pendingObservation = pendingObservation
+    .then(async () => {
+      const scope = await scopePromise;
+      if (!scope) return;
+      const current = observeSubscription(info);
+      if (!current.snapshot.observedAt) return;
+      const { storage } = await import("~/data");
+      const key = "analytics:subscription:v1:" + scope;
+      const prev = storage.get<SubscriptionSnapshot>(key);
+      if (
+        prev &&
+        Number.isFinite(prev.observedAt) &&
+        current.snapshot.observedAt <= prev.observedAt
+      )
+        return;
+      storage.set(key, current.snapshot);
+      // First sight of a customer (including a cold restore) only establishes a baseline.
+      if (
+        !prev ||
+        !Number.isFinite(prev.observedAt) ||
+        !Number.isFinite(prev.cancelledAt) ||
+        !Number.isFinite(prev.refundedAt) ||
+        !["trial", "paid", "none"].includes(prev.state)
+      )
+        return;
+      for (const { type, at, productId } of subscriptionChanges(prev, current, anchor)) {
+        let detail;
+        try {
+          const exposure =
+            productId && type !== "entitlement_changed" ? lookup?.(productId, scope) : undefined;
+          if (exposure) {
+            const { experimentKey, variant, offeringId } = exposure;
+            detail = { experimentKey, variant, offeringId };
+          }
+        } catch {
+          // Missing attribution must not suppress billing events.
+        }
+        emitFunnelEvent(type, { anchor, now: at, detail }, scope);
+      }
+    })
+    .catch(() => {
+      // Storage and analytics are optional. Let the next observation try again.
+    });
+  return pendingObservation;
 }
 
 // ============================================================================
@@ -308,7 +404,7 @@ export function buildFunnelEvent(
  * `paid_converted` / `subscription_refunded` are idempotent across listener
  * invocations (the customerInfoUpdateListener fires repeatedly).
  */
-const firedTerminal = new Set<FunnelEventType>();
+const firedTerminal = new Set<string>();
 
 /** Reset terminal-event dedup state. TEST ONLY. */
 export function resetFunnelEventStateForTesting(): void {
@@ -333,11 +429,14 @@ export function emitFunnelEvent(
     detail?: Record<string, unknown>;
     anchor?: InstallAnchor;
     now?: number;
-  }
+  },
+  // Dedup only. Never include a customer scope in either sink's payload.
+  scope = ""
 ): FunnelEvent | null {
   if (TERMINAL_EVENT_TYPES.has(type)) {
-    if (firedTerminal.has(type)) return null;
-    firedTerminal.add(type);
+    const key = type + ":" + scope;
+    if (firedTerminal.has(key)) return null;
+    firedTerminal.add(key);
   }
 
   let event: FunnelEvent;
@@ -349,7 +448,7 @@ export function emitFunnelEvent(
   }
 
   if (type === "first_cook_started" || type === "trial_started" || type === "paid_converted") {
-    homeMilestone(type);
+    homeMilestone(type, event.eventTs);
   }
   // (a) Sentry: lightweight signals as breadcrumbs, terminal steps as messages.
   try {

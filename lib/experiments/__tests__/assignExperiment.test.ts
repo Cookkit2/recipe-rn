@@ -129,3 +129,16 @@ describe("assignExperiment", () => {
     expect(assignExperiment("install-2", "exp", ["solo"])).toBe("solo");
   });
 });
+
+it("does not pair the same installs together across two-way comparisons", () => {
+  const pairs = [0, 0, 0, 0];
+  for (let i = 0; i < 10000; i++) {
+    const bucket = (key: string) => Number(assignExperiment("install-" + i, key, ["0", "1"]));
+    const pair = bucket("home_731") * 2 + bucket("home_tabs_731");
+    pairs[pair] = pairs[pair]! + 1;
+  }
+  for (const count of pairs) {
+    expect(count).toBeGreaterThan(2200);
+    expect(count).toBeLessThan(2800);
+  }
+});

@@ -1,8 +1,8 @@
 import { resolveHomeTrial } from "../home";
 
-const off = { enabled: false, isLoading: false };
-const on = { enabled: true, isLoading: false };
-const pending = { enabled: false, isLoading: true };
+const off = { enabled: false, isLoading: false, isAvailable: true };
+const on = { ...off, enabled: true };
+const pending = { ...off, isLoading: true };
 
 it("only runs a single Home comparison and keeps Detox and expanded Duo on Pantry", () => {
   expect(resolveHomeTrial(on, off, false, false)).toBe("tonight");
@@ -13,4 +13,11 @@ it("only runs a single Home comparison and keeps Detox and expanded Duo on Pantr
   expect(resolveHomeTrial(on, on, false, false)).toBeNull();
   expect(resolveHomeTrial(off, on, true, false)).toBeNull();
   expect(resolveHomeTrial(on, off, false, true)).toBeNull();
+});
+
+it("does not interpret a failed lookup as a disabled companion flag", () => {
+  const missing = { ...off, isAvailable: false };
+  expect(resolveHomeTrial(on, missing, false, false)).toBeNull();
+  expect(resolveHomeTrial(missing, on, false, false)).toBeNull();
+  expect(resolveHomeTrial({ ...on, isAvailable: false }, off, false, false)).toBeNull();
 });

@@ -142,16 +142,25 @@ async function uploadReviewPhotos(
 export const reviewApi = {
   // ─── Feature Flags ─────────────────────────────────────────────
 
-  fetchFeatureFlag: async (key: string): Promise<{ enabled: boolean }> => {
-    const fallback = { enabled: key === "ai_meal_plan" || key === "onboarding_aha" };
+  fetchFeatureFlag: async (key: string): Promise<{ enabled: boolean; isAvailable: boolean }> => {
+    // Defaults keep ordinary features usable offline. Experiments also need
+    // to know whether the server explicitly confirmed a disabled flag.
+    const fallback = {
+      enabled: key === "ai_meal_plan" || key === "onboarding_aha",
+      isAvailable: false,
+    };
     if (!guardSupabase()) return fallback;
-    const { data, error } = await supabase!
-      .from("feature_flags")
-      .select("key, enabled, updated_at")
-      .eq("key", key)
-      .single();
-    if (error || !data) return fallback;
-    return { enabled: data.enabled };
+    try {
+      const { data, error } = await supabase!
+        .from("feature_flags")
+        .select("key, enabled")
+        .eq("key", key)
+        .single();
+      if (error || data?.key !== key || typeof data.enabled !== "boolean") return fallback;
+      return { enabled: data.enabled, isAvailable: true };
+    } catch {
+      return fallback;
+    }
   },
 
   // ─── Reviews ───────────────────────────────────────────────────

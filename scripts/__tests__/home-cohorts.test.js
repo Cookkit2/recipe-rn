@@ -1,4 +1,4 @@
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { summarizeHome } = require("../home-cohorts.cjs");
 const start = Date.UTC(2026, 0, 1);
 const dayMs = 86400000;
@@ -127,4 +127,92 @@ it("emits only aggregate NDJSON export results with explicit billing opt-in", ()
   );
   expect(JSON.parse(output).tonight.treatment.paidConverted).toEqual({ count: 1, eligible: 1 });
   expect(output).not.toContain("private-install");
+});
+
+function serialized(row) {
+  return {
+    timestamp: Date.parse(row.timestamp) / 1000,
+    body: row.message,
+    attributes: Object.fromEntries(
+      Object.entries(row.attributes).map(([key, value]) => [
+        key,
+        { type: typeof value === "string" ? "string" : "integer", value },
+      ])
+    ),
+  };
+}
+
+it("counts SDK items, Sentry log containers and flattened exports like normalized rows", () => {
+  const rows = [
+    signal("open", 0),
+    signal("first_cook_started", 12),
+    signal("visit", 1024, { dwellMs: 1024 }),
+    signal("recipe_viewed", 15, { taps: 3 }),
+    event("a", 1),
+    event("a", 7),
+  ];
+  const asOf = start + 8 * dayMs;
+  const normalized = summarizeHome(rows, asOf);
+  const sdk = rows.map(serialized);
+  const flat = rows.map(({ timestamp, message, attributes }) => ({
+    timestamp,
+    message,
+    ...attributes,
+  }));
+  const prefixed = rows.map(({ timestamp, message, attributes }) => ({
+    timestamp: Date.parse(timestamp),
+    body: message,
+    ...Object.fromEntries(
+      Object.entries(attributes).map(([key, value]) => ["attributes." + key, String(value)])
+    ),
+  }));
+  for (const events of [
+    sdk,
+    [{ version: 2, items: sdk }],
+    flat,
+    prefixed,
+    [...sdk, ...rows, ...flat],
+  ]) {
+    expect(summarizeHome(events, asOf)).toEqual(normalized);
+  }
+});
+
+function run(input) {
+  return spawnSync(
+    process.execPath,
+    [require.resolve("../home-cohorts.cjs"), "2026-01-02T00:00:00Z"],
+    {
+      encoding: "utf8",
+      input,
+    }
+  );
+}
+
+it("reports unusable and partial exports without echoing identifiers or corrupting stdout", () => {
+  const bad = JSON.stringify({
+    body: "home:open",
+    timestamp: start / 1000,
+    installId: "secret-install",
+  });
+  const rejected = run(bad);
+  expect(rejected.status).toBe(1);
+  expect(rejected.stderr).toContain("No valid Home events");
+  expect(rejected.stdout).toBe("");
+  expect(rejected.stderr).not.toContain("secret-install");
+  const mixed = run(bad + "\n" + JSON.stringify(serialized(event("secret-install", 0))));
+  expect(mixed.status).toBe(0);
+  expect(mixed.stderr).toContain("Skipped 1");
+  expect(JSON.parse(mixed.stdout).tabs.control.enrolled).toBe(1);
+  expect(mixed.stderr + mixed.stdout).not.toContain("secret-install");
+  const invalidJson = run("\n\n" + bad + "\n{secret-install");
+  expect(invalidJson.status).toBe(1);
+  expect(invalidJson.stderr).toContain("Invalid JSON on line 4");
+  expect(invalidJson.stderr).not.toContain("secret-install");
+});
+
+it("distinguishes valid events without eligible installs from an unsupported input shape", () => {
+  const result = run(JSON.stringify(serialized(event("secret-install", 1))));
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain("No eligible Day 0");
+  expect(JSON.parse(result.stdout).tabs.control.enrolled).toBe(0);
 });

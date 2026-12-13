@@ -1,13 +1,16 @@
 import * as Sentry from "@sentry/react-native";
 import type { CustomerInfo } from "react-native-purchases";
 import { PAYWALL_RESULT } from "react-native-purchases-ui";
+import { storage } from "~/data";
 import { arePaywallsEnabled } from "~/utils/paywall-flags";
 
 jest.mock("~/utils/paywall-flags", () => ({ arePaywallsEnabled: jest.fn(() => true) }));
 
 import {
   buildFunnelEvent,
+  customerScope,
   diffCustomerInfo,
+  observeCustomerInfo,
   emitFunnelEvent,
   emitPaywallPresented,
   emitExpiringNudgeShown,
@@ -27,6 +30,15 @@ import {
 // The factory is hoisted above const declarations, so inline the fixture.
 jest.mock("~/lib/install-anchor", () => ({
   getInstallAnchor: () => ({ installId: "install-abc", installAnchorTs: 1_000_000 }),
+}));
+
+jest.mock("~/data", () => ({ storage: { get: jest.fn(), set: jest.fn() } }));
+let mockUser: { id: string; isAnonymous: boolean } | null = null;
+jest.mock("~/auth/AuthStore", () => ({ useAuthStore: { getState: () => ({ user: mockUser }) } }));
+jest.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digestStringAsync: async (algorithm: string, input: string) =>
+    jest.requireActual("node:crypto").createHash(algorithm).update(input).digest("hex"),
 }));
 
 // Purchases default export must expose setAttributes for the RevenueCat fan-out
@@ -63,6 +75,8 @@ const setAttributesMock = (Purchases as unknown as { setAttributes: jest.Mock })
 // --- Fixtures -------------------------------------------------------------
 
 const ANCHOR = { installId: "install-abc", installAnchorTs: 1_000_000 };
+const firstRequest = Date.parse("2024-01-01T00:00:00Z");
+const iso = (ms: number) => new Date(ms).toISOString();
 
 function customerInfoFixture(
   overrides: {
@@ -71,9 +85,16 @@ function customerInfoFixture(
     unsubscribeDetectedAt?: string | null;
     refundedAt?: string | null;
     productIdentifier?: string;
+    customer?: string;
+    request?: number;
+    purchased?: number;
+    original?: number;
+    family?: boolean;
   } = {}
 ): CustomerInfo {
   const active = overrides.active ?? false;
+  const purchased = overrides.purchased ?? firstRequest + 1000;
+  const original = overrides.original ?? purchased;
   return {
     entitlements: {
       all: {},
@@ -84,10 +105,10 @@ function customerInfoFixture(
               isActive: true,
               willRenew: true,
               periodType: overrides.periodType ?? "NORMAL",
-              latestPurchaseDate: "2024-01-01T00:00:00Z",
-              latestPurchaseDateMillis: Date.now(),
-              originalPurchaseDate: "2024-01-01T00:00:00Z",
-              originalPurchaseDateMillis: Date.now(),
+              latestPurchaseDate: iso(purchased),
+              latestPurchaseDateMillis: purchased,
+              originalPurchaseDate: iso(original),
+              originalPurchaseDateMillis: original,
               expirationDate: null,
               expirationDateMillis: null,
               store: "APP_STORE",
@@ -98,7 +119,7 @@ function customerInfoFixture(
               unsubscribeDetectedAtMillis: null,
               billingIssueDetectedAt: null,
               billingIssueDetectedAtMillis: null,
-              ownershipType: "PURCHASED",
+              ownershipType: overrides.family ? "FAMILY_SHARED" : "PURCHASED",
               verification: "NOT_REQUESTED",
             },
           }
@@ -109,35 +130,36 @@ function customerInfoFixture(
     allPurchasedProductIdentifiers: active ? ["pro_monthly"] : [],
     latestExpirationDate: null,
     firstSeen: "2024-01-01T00:00:00Z",
-    originalAppUserId: "user-1",
-    requestDate: "2024-01-01T00:00:00Z",
+    originalAppUserId: overrides.customer ?? "user-1",
+    requestDate: iso(overrides.request ?? (active ? firstRequest + 2000 : firstRequest)),
     allExpirationDates: {},
     allPurchaseDates: {},
     originalApplicationVersion: null,
     originalPurchaseDate: null,
     managementURL: null,
     nonSubscriptionTransactions: [],
-    subscriptionsByProductIdentifier: active
-      ? {
-          pro_monthly: {
-            productIdentifier: "pro_monthly",
-            purchaseDate: "2024-01-01T00:00:00Z",
-            originalPurchaseDate: null,
-            expiresDate: null,
-            store: "APP_STORE",
-            unsubscribeDetectedAt: null,
-            isSandbox: false,
-            billingIssuesDetectedAt: null,
-            gracePeriodExpiresDate: null,
-            ownershipType: "PURCHASED",
-            periodType: "NORMAL",
-            refundedAt: overrides.refundedAt ?? null,
-            storeTransactionId: null,
-            isActive: true,
-            willRenew: true,
-          },
-        }
-      : {},
+    subscriptionsByProductIdentifier:
+      active || overrides.refundedAt
+        ? {
+            pro_monthly: {
+              productIdentifier: "pro_monthly",
+              purchaseDate: "2024-01-01T00:00:00Z",
+              originalPurchaseDate: null,
+              expiresDate: null,
+              store: "APP_STORE",
+              unsubscribeDetectedAt: null,
+              isSandbox: false,
+              billingIssuesDetectedAt: null,
+              gracePeriodExpiresDate: null,
+              ownershipType: "PURCHASED",
+              periodType: "NORMAL",
+              refundedAt: overrides.refundedAt ?? null,
+              storeTransactionId: null,
+              isActive: active,
+              willRenew: true,
+            },
+          }
+        : {},
   } as CustomerInfo;
 }
 
@@ -159,6 +181,7 @@ describe("funnel-events: pure helpers", () => {
 
     it("treats the exact 24h boundary as Day-0", () => {
       expect(isDay0Cancel(0, DAY0_WINDOW_MS)).toBe(true);
+      expect(isDay0Cancel(ANCHOR.installAnchorTs, ANCHOR.installAnchorTs - 1)).toBe(false);
     });
   });
 
@@ -196,9 +219,17 @@ describe("funnel-events: pure helpers", () => {
         "entitlement_changed",
         "trial_started",
       ]);
-      expect(diffCustomerInfo(trial, customerInfoFixture({ active: true }), ANCHOR)).toEqual([
-        { type: "paid_converted" },
-      ]);
+      expect(
+        diffCustomerInfo(
+          trial,
+          customerInfoFixture({
+            active: true,
+            purchased: firstRequest + 3000,
+            request: firstRequest + 4000,
+          }),
+          ANCHOR
+        )
+      ).toEqual([{ type: "paid_converted" }]);
     });
 
     it("emits subscription_cancelled when Pro goes inactive (Day-0)", () => {
@@ -254,6 +285,169 @@ describe("funnel-events: pure helpers", () => {
       expect(events).toEqual([]);
       expect(() => diffCustomerInfo(undefined, undefined, ANCHOR)).not.toThrow();
     });
+  });
+});
+
+describe("funnel-events: persistent RevenueCat observations", () => {
+  const anchor = { ...ANCHOR, installAnchorTs: firstRequest };
+  const store = new Map<string, unknown>();
+  const exposure = { experimentKey: "pricing", variant: "a", offeringId: "monthly" };
+  const lookup = jest.fn(() => ({ ...exposure, unrelated: "sensitive" }));
+  const observe = (options: Parameters<typeof customerInfoFixture>[0]) =>
+    observeCustomerInfo(customerInfoFixture(options), anchor, lookup);
+  const crumbs = () => addBreadcrumbSpy.mock.calls.map(([item]) => item.message);
+
+  beforeEach(() => {
+    store.clear();
+    mockUser = null;
+    jest.clearAllMocks();
+    jest.mocked(arePaywallsEnabled).mockReturnValue(true);
+    (storage.get as jest.Mock).mockImplementation((key: string) => store.get(key));
+    (storage.set as jest.Mock).mockImplementation((key: string, value: unknown) =>
+      store.set(key, value)
+    );
+    resetFunnelEventStateForTesting();
+  });
+
+  it("counts a cold trial conversion once at purchase time, without retaining customer or receipt data", async () => {
+    await observe({});
+    await observe({ active: true, periodType: "TRIAL" });
+    expect(crumbs()).toEqual(["funnel:entitlement_changed", "funnel:trial_started"]);
+    resetFunnelEventStateForTesting();
+    const paid = {
+      active: true,
+      request: firstRequest + 7000,
+      purchased: firstRequest + 4000,
+      original: firstRequest + 1000,
+    };
+    await Promise.all([observe(paid), observe(paid)]);
+    resetFunnelEventStateForTesting();
+    await observe({ active: true, periodType: "TRIAL" }); // late cached update
+    await observe({ ...paid, request: firstRequest + 9000 });
+    expect(captureMessageSpy).toHaveBeenCalledTimes(1);
+    expect(captureMessageSpy).toHaveBeenCalledWith(
+      "funnel:paid_converted",
+      expect.objectContaining({
+        extra: expect.objectContaining({ ...exposure, eventTs: paid.purchased }),
+      })
+    );
+    const scope = await customerScope(customerInfoFixture(), anchor);
+    expect(scope).toMatch(/^[a-f0-9]{64}$/);
+    expect(lookup).toHaveBeenCalledWith("pro_monthly", scope);
+    expect(JSON.stringify([...store])).not.toMatch(
+      /user-1|pro_monthly|entitlements|subscriptionsByProductIdentifier|install-abc/
+    );
+    expect(JSON.stringify(captureMessageSpy.mock.calls)).not.toContain(scope);
+    expect(JSON.stringify(captureMessageSpy.mock.calls)).not.toContain("sensitive");
+  });
+
+  it("counts genuine purchases independently when two customers use one install", async () => {
+    await observe({});
+    await observe({ active: true });
+    await observe({ customer: "other" });
+    await observe({ customer: "other", active: true });
+    await observe({ active: true, request: firstRequest + 4000 });
+    expect(captureMessageSpy).toHaveBeenCalledTimes(2);
+    expect(crumbs()).toEqual(["funnel:entitlement_changed", "funnel:entitlement_changed"]);
+  });
+
+  it("separates signed-in accounts even when the SDK's original customer ID stays the same", async () => {
+    const info = customerInfoFixture();
+    const guest = await customerScope(info, anchor);
+    mockUser = { id: "account-a", isAnonymous: false };
+    const alice = await customerScope(info, anchor);
+    await observe({ active: true, periodType: "TRIAL" });
+    mockUser = { id: "account-b", isAnonymous: false };
+    const bob = await customerScope(info, anchor);
+    await observe({ active: true, request: firstRequest + 5000, purchased: firstRequest + 4000 });
+    expect(new Set([guest, alice, bob]).size).toBe(3);
+    expect(captureMessageSpy).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(store.size).toBe(2);
+    expect(JSON.stringify([...store])).not.toMatch(/account-a|account-b/);
+    mockUser = null;
+    expect(await customerScope(info, anchor)).toBe(guest);
+  });
+
+  it("baselines each account and install, leaving restored, shared or undated access out of conversions", async () => {
+    await observe({ active: true, periodType: "TRIAL" });
+    await observe({ customer: "other", active: true });
+    await observe({ customer: "unpaid" });
+    expect(crumbs()).toEqual([]);
+    expect(captureMessageSpy).not.toHaveBeenCalled();
+    const scope = await customerScope(customerInfoFixture(), anchor);
+    expect(
+      await customerScope(customerInfoFixture(), { ...anchor, installId: "another" })
+    ).not.toBe(scope);
+    await observe({ customer: "unpaid", active: true, purchased: firstRequest - 2000 });
+    await observe({ customer: "renewed" });
+    await observe({ customer: "renewed", active: true, original: firstRequest - 1000 });
+    await observe({ customer: "shared" });
+    await observe({ customer: "shared", active: true, family: true });
+    await observe({ customer: "missing" });
+    const missing = customerInfoFixture({ active: true, customer: "missing" });
+    Object.assign(missing.entitlements.active.Pro!, {
+      latestPurchaseDate: "",
+      latestPurchaseDateMillis: null,
+    });
+    await observeCustomerInfo(missing, anchor, lookup);
+    expect(captureMessageSpy).not.toHaveBeenCalled();
+    expect(crumbs().every((event) => event === "funnel:entitlement_changed")).toBe(true);
+    expect(
+      diffCustomerInfo(
+        customerInfoFixture(),
+        customerInfoFixture({ active: true, customer: "other" }),
+        anchor
+      )
+    ).toEqual([]);
+  });
+
+  it("uses the unsubscribe time when reopening after Day 0 and skips cancellation on later expiry", async () => {
+    const trial = { active: true, periodType: "TRIAL" };
+    await observe(trial);
+    resetFunnelEventStateForTesting();
+    await observe({
+      ...trial,
+      request: firstRequest + 2 * DAY0_WINDOW_MS,
+      unsubscribeDetectedAt: iso(firstRequest + 3600000),
+    });
+    await observe({ request: firstRequest + 3 * DAY0_WINDOW_MS });
+    expect(crumbs()).toEqual(["funnel:subscription_cancelled", "funnel:day0_trial_cancelled"]);
+    expect(addBreadcrumbSpy.mock.calls[0]![0].data).toMatchObject({
+      ...exposure,
+      eventTs: firstRequest + 3600000,
+    });
+  });
+
+  it("detects a cold refund once even after losing access, without inventing a cancellation", async () => {
+    await observe({ active: true });
+    resetFunnelEventStateForTesting();
+    const refund = { refundedAt: iso(firstRequest + 3000), request: firstRequest + 4000 };
+    await observe(refund);
+    resetFunnelEventStateForTesting();
+    await observe({ ...refund, request: firstRequest + 5000 });
+    expect(crumbs()).toEqual([]);
+    expect(captureMessageSpy).toHaveBeenCalledTimes(1);
+    expect(captureMessageSpy).toHaveBeenCalledWith(
+      "funnel:subscription_refunded",
+      expect.objectContaining({
+        extra: expect.objectContaining({ ...exposure, eventTs: firstRequest + 3000 }),
+      })
+    );
+  });
+
+  it("stays dormant with billing paused and recovers from failed storage without a false purchase", async () => {
+    jest.mocked(arePaywallsEnabled).mockReturnValue(false);
+    await observe({});
+    expect(storage.get).not.toHaveBeenCalled();
+    jest.mocked(arePaywallsEnabled).mockReturnValue(true);
+    (storage.get as jest.Mock).mockImplementationOnce(() => {
+      throw new Error("unavailable");
+    });
+    await observe({});
+    await observe({ active: true });
+    expect(store.size).toBe(1);
+    expect(captureMessageSpy).not.toHaveBeenCalled();
   });
 });
 

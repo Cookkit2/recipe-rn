@@ -1,8 +1,29 @@
-const { withXcodeProject } = require("expo/config-plugins");
+const { withMainActivity, withXcodeProject } = require("expo/config-plugins");
 const withSharing = require("expo-sharing/app.plugin").default;
 const fs = require("fs");
 const path = require("path");
 const plist = require("@expo/plist").default;
+
+function customizeAndroidActivity(source) {
+  const marker = "  // Cookkit: incoming text shares";
+  if (source.includes(marker)) return source;
+  const create = "    super.onCreate(null)";
+  const activity = "class MainActivity : ReactActivity() {";
+  if (
+    !source.includes(create) ||
+    !source.includes(activity) ||
+    source.includes("override fun onNewIntent(")
+  ) {
+    throw new Error("MainActivity changed. Review incoming recipe sharing before rebuilding.");
+  }
+  const share = fs.readFileSync(path.join(__dirname, "recipe-share-android.kt"), "utf8").trimEnd();
+  return source
+    .replace(
+      activity,
+      activity + "\n" + marker + "\n" + share + "\n  // Cookkit: end incoming text shares\n"
+    )
+    .replace(create, "    normalizeRecipeShare(intent)\n" + create);
+}
 
 function ensureShareExtensionDependency(project) {
   const { uuid: applicationId, firstTarget: application } = project.getFirstTarget();
@@ -64,6 +85,12 @@ function customizeExtension(platformRoot) {
 }
 
 module.exports = function withRecipeSharing(config, options) {
+  if (options?.android?.enabled) {
+    config = withMainActivity(config, (config) => {
+      config.modResults.contents = customizeAndroidActivity(config.modResults.contents);
+      return config;
+    });
+  }
   // Apply Cookkit's iPhone-only build settings after the extension is generated.
   config = withXcodeProject(config, (config) => {
     customizeExtension(config.modRequest.platformProjectRoot);
@@ -83,4 +110,5 @@ module.exports = function withRecipeSharing(config, options) {
 };
 
 module.exports.customizeExtension = customizeExtension;
+module.exports.customizeAndroidActivity = customizeAndroidActivity;
 module.exports.ensureShareExtensionDependency = ensureShareExtensionDependency;

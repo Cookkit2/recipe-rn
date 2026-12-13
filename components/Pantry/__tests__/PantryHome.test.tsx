@@ -4,6 +4,7 @@ import PantryHome from "../PantryHome";
 import TonightExperiment from "../TonightExperiment";
 
 const mockFlags: Record<string, boolean> = {};
+const mockUnavailable = new Set<string>();
 const mockLayout = { isDualPane: false };
 const mockBucket = jest.fn();
 const mockExposure = jest.fn();
@@ -30,7 +31,11 @@ jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({
 jest.mock("~/hooks/useFoldableLayout", () => ({ useFoldableLayout: () => mockLayout }));
 jest.mock("~/hooks/usePantryPullSearch", () => ({ usePantryPullSearch: () => ({}) }));
 jest.mock("~/hooks/queries/useFeatureFlags", () => ({
-  useFeatureFlag: (key: string) => ({ enabled: !!mockFlags[key], isLoading: false }),
+  useFeatureFlag: (key: string) => ({
+    enabled: !!mockFlags[key],
+    isLoading: false,
+    isAvailable: !mockUnavailable.has(key),
+  }),
 }));
 jest.mock("~/lib/experiments/useExperiment", () => ({
   getExperimentAssignment: (...args: unknown[]) => mockBucket(...args),
@@ -63,7 +68,30 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockFlags.home_tabs = false;
   mockFlags.home_cook_tonight = false;
+  mockUnavailable.clear();
   mockLayout.isDualPane = false;
+});
+it("skips enrollment when a flag is missing and leaves the trial on a failed refresh", async () => {
+  mockFlags.home_tabs = true;
+  mockUnavailable.add("home_cook_tonight");
+  mockBucket.mockReturnValue("tabs");
+  const screen = await render(<PantryHome />);
+  expect(body().tab).toBeUndefined();
+  expect(mockBucket).not.toHaveBeenCalled();
+  expect(mockExposure).not.toHaveBeenCalled();
+  expect(mockVisit).toHaveBeenLastCalledWith(null, "control");
+
+  mockUnavailable.clear();
+  await screen.rerender(<PantryHome />);
+  await act(async () => body().onSelectTab("Discover"));
+  expect(body().tab).toBe("Discover");
+
+  mockUnavailable.add("home_tabs");
+  await screen.rerender(<PantryHome />);
+  expect(body().tab).toBeUndefined();
+  expect(body().showTonight).toBe(false);
+  expect(mockVisit).toHaveBeenLastCalledWith(null, "control");
+  expect(mockExposure).toHaveBeenCalledTimes(1);
 });
 it("keeps control unassigned, changes tabs without rebucketing and rolls back cleanly", async () => {
   const screen = await render(<PantryHome />);

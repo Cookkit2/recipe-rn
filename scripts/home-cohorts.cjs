@@ -11,6 +11,56 @@ const signals = new Set([
   "home:trial_started",
   "home:paid_converted",
 ]);
+
+// Retain only report fields. Sentry SDK log items carry typed attributes and a
+// Unix timestamp in seconds. Exported tables can flatten those same columns.
+function normalizeHomeEvent(row) {
+  const message = row?.message ?? row?.body;
+  if (!signals.has(message)) return;
+  const raw = row.timestamp;
+  const timestamp =
+    typeof raw === "number"
+      ? Math.round(raw < 1e12 ? raw * 1000 : raw)
+      : typeof raw === "string"
+        ? Date.parse(raw)
+        : NaN;
+  if (!Number.isFinite(timestamp)) return;
+  const field = (key) => {
+    const value = row.attributes?.[key] ?? row["attributes." + key] ?? row[key];
+    return value && typeof value === "object" ? value.value : value;
+  };
+  const metric = (key) => {
+    const value = field(key);
+    return row.attributes?.[key] === undefined && typeof value === "string" && /^\d+$/.test(value)
+      ? Number(value)
+      : value;
+  };
+  const trial = field("trial");
+  const variant = field("variant");
+  const installId = field("installId");
+  const day = metric("day");
+  if (
+    (trial !== "tabs" && trial !== "tonight") ||
+    (variant !== "control" && variant !== trial) ||
+    typeof installId !== "string" ||
+    !installId.trim() ||
+    !Number.isSafeInteger(day) ||
+    day < 0
+  )
+    return;
+  return {
+    message,
+    timestamp,
+    attributes: {
+      trial,
+      variant,
+      installId,
+      day,
+      taps: metric("taps"),
+      dwellMs: metric("dwellMs"),
+    },
+  };
+}
 function arm(billingActive) {
   const metric = () => ({ count: 0, eligible: 0 });
   const average = () => ({ count: 0, mean: null });
@@ -63,27 +113,27 @@ function dayZero(group, rows) {
   if (group.trialStarted) count(group.trialStarted, first.has("home:trial_started"));
   if (group.paidConverted) count(group.paidConverted, first.has("home:paid_converted"));
 }
-function summarizeHome(events, asOf, { billingActive = false } = {}) {
+function summarizeHome(events, asOf, { billingActive = false, diagnostics } = {}) {
   if (!Number.isFinite(asOf)) throw Error("Set the observation cutoff to a valid ISO timestamp");
   const result = {};
+  const valid = [];
+  let skipped = 0;
+  for (const row of events) {
+    for (const item of Array.isArray(row?.items) ? row.items : [row]) {
+      const event = normalizeHomeEvent(item);
+      if (event) valid.push(event);
+      else skipped++;
+    }
+  }
+  diagnostics?.({ valid: valid.length, skipped });
   for (const trial of ["tabs", "tonight"]) {
     const people = new Map();
     const groups = { control: arm(billingActive), treatment: arm(billingActive) };
     result[trial] = groups;
-    for (const event of events) {
-      const { variant, installId, day, trial: experiment } = event?.attributes ?? {};
-      if (
-        experiment !== trial ||
-        typeof installId !== "string" ||
-        !installId.trim() ||
-        !Number.isInteger(day) ||
-        day < 0
-      )
-        continue;
-      if (variant !== "control" && variant !== trial) continue;
-      if (!signals.has(event.message) || typeof event.timestamp !== "string") continue;
-      const timestamp = Date.parse(event.timestamp);
-      if (!Number.isFinite(timestamp) || timestamp > asOf) continue;
+    for (const event of valid) {
+      const { variant, installId, day, trial: experiment } = event.attributes;
+      const timestamp = event.timestamp;
+      if (experiment !== trial || timestamp > asOf) continue;
       let user = people.get(installId);
       if (!user) {
         user = { variant, enrolledAt: Infinity, rows: [] };
@@ -123,19 +173,34 @@ function summarizeHome(events, asOf, { billingActive = false } = {}) {
   return result;
 }
 module.exports = { summarizeHome };
-if (require.main === module) {
-  const events = readFileSync(0, "utf8")
-    .split(/\r?\n/)
-    .filter((line) => line.trim())
-    .map((line, index) => {
-      try {
-        return JSON.parse(line);
-      } catch {
-        throw Error("Invalid JSON on line " + (index + 1));
-      }
-    });
+function main() {
+  const events = [];
+  for (const [index, line] of readFileSync(0, "utf8").split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    try {
+      events.push(JSON.parse(line));
+    } catch {
+      throw Error("Invalid JSON on line " + (index + 1));
+    }
+  }
   const report = summarizeHome(events, Date.parse(process.argv[2]), {
     billingActive: process.argv.slice(3).includes("--billing-active"),
+    diagnostics({ valid, skipped }) {
+      if (!valid) throw Error("No valid Home events. Check the export shape and required columns.");
+      if (skipped) console.error(`Skipped ${skipped} invalid or unrelated log entries.`);
+    },
   });
+  if (
+    !Object.values(report).some(({ control, treatment }) => control.enrolled || treatment.enrolled)
+  )
+    console.error("No eligible Day 0 Home opens. Check the cutoff, assignments and export window.");
   console.log(JSON.stringify(report, null, 2));
+}
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

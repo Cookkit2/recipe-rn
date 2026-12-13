@@ -14,14 +14,24 @@ Keep the current RevenueCat offering as the control. Create a separate offering 
 | `long_trial` | Free 14–21 day annual trial | Keep the annual price and currency identical to control. Test new and previously subscribed accounts. Show the renewal price and date. |
 | `harder_paywall` | Enforce the ingredient confirmation gate after a completed cook | Verify the first cook remains accessible. Test dismissal, purchase and restore on the same device. |
 
-`lib/experiments/paywallOffering.ts` checks the catalog at presentation time. No eligible flag, more than one flag, an invalid offering or a 900 ms timeout falls back to normal behavior. A local assignment is stable per install. The primary entitlement is `Cookkit Pro` with legacy `Pro` compatibility. Check that active subscribers skip the paywall.
+With billing enabled, Cookkit fetches configuration after RevenueCat starts and on return to the foreground. All three flags must be readable and exactly one enabled. A failed refresh clears the override. Only the latest request can publish a result. At five minutes, an expired selection falls back to the standard offering and starts a background refresh. The sheet never waits for an experiment fetch.
 
-## Verify and decide
+Assignment uses a signed-in Cookkit ID or a stable RevenueCat original ID. Anonymous RevenueCat IDs alone are ineligible. Active subscribers skip the paywall. The annual treatment requires annual first and monthly present. The trial treatment checks the iOS introductory price or Android default option for a longer free period at the same renewal price and currency. The stricter treatment requires a completed cook.
 
-1. Use separate fresh installs to exercise control and treatment. Check all entry points, including camera, ingredient confirmation, recipe and profile. Confirm purchase and restore update the UI without relaunching.
-2. Check the recorded exposure, trial start, paid conversion and refund events against sandbox receipts. A restored subscription must not count as a new purchase. Verify the RevenueCat experiment attribute, plus renewal and refund records independently in the dashboard.
-3. Agree on cohort size and a decision rule before starting. A proposed minimum is 2,000 eligible installs per arm and 30 days of follow-up beyond the longest trial. Check statistical power against the actual baseline first. Compare revenue per install at day 90, paid conversion, annual share, refunds and retention. Stop for unexpected charges or blocked free first cooks. Investigate any increase in refunds or drop in retention before rollout.
-4. Disable the active flag to roll back on the next presentation. Verify the control offering again. Leave the other experiments off until the current one ends.
+## Proposed decision rules
+
+The following are planning assumptions for separate 1:1 comparisons. Recalculate power from the observed control baseline and register the final plan before enrollment. Approximate targets assume 80% power and a two-sided 5% significance level.
+
+| Experiment | Primary outcome | Baseline and target | Minimum per arm |
+| --- | --- | --- | --- |
+| #723 | Annual share of new subscriptions | 50% to 55% | 1,600 new subscribers |
+| #724 | Trial to paid conversion | 20% to 23% | 3,000 trial starters |
+| #725 | Paid conversion among eligible accounts | 10% to 12% | 4,000 eligible accounts |
+
+1. Verify both arms across camera, recipe, ingredient confirmation and profile. Check purchase, restore, customer switching and immediate entitlement refresh. Cross-check events with sandbox receipts. Count returning customers once.
+2. Enroll for at least 14 days and reach the selected sample size. Follow each cohort for 30 days beyond the longest trial. Compare Day 0 paid starts, Day 7 and Day 30 cancellations, refunds, Day 90 revenue per eligible account and retention.
+3. Stop immediately for unexpected charges or a blocked first cook. Pause if refunds rise by one percentage point or retention falls by more than two points versus control. Adopt only if the primary improvement has a 95% confidence interval above zero and the safety checks pass.
+4. Disable the active flag to roll back. Confirm the standard offering after foreground refresh or cache expiry. Keep other experiments disabled until follow-up ends.
 
 Local tests cover selection and event logic. No store products or remote configurations are changed by this repository.
 
@@ -29,4 +39,4 @@ Local tests cover selection and event logic. No store products or remote configu
 
 A disposable Android 16 harness using RevenueCat SDK 10.27.0 and a Test Store key completed an annual purchase, restore, restore after relaunch, simulated failure and cancellation. The only offering returned was `default` with monthly and annual packages. Its annual receipt contained the pre-rename `DoneDish Pro` entitlement. The app accepts that alias only on an explicitly sandboxed receipt. `Cookkit Pro` remains primary and `Pro` remains supported.
 
-This exercised the SDK in isolation. Cookkit's paywalls remain off. Verify the three experimental offerings and actual entitlement mapping in the target project, then exercise the in-app paywall, renewal and restore in Apple sandbox before any billing rollout.
+An isolated Xcode StoreKit session also completed a fictional two-week introductory trial, forced renewal and refund. These checks exercised the SDK and StoreKit separately. Cookkit's paywalls remain off. Verify the three experimental offerings and actual entitlement mapping in the target project, then exercise the in-app paywall, renewal and restore in Apple sandbox before any billing rollout.

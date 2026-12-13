@@ -2,6 +2,8 @@ import { setStatusBarStyle } from "expo-status-bar";
 import Purchases, { type PurchasesEntitlementInfo } from "react-native-purchases";
 import RevenueCatUI, { PAYWALL_RESULT } from "react-native-purchases-ui";
 import {
+  customerScope,
+  observeCustomerInfo,
   emitFunnelEvent,
   emitPaywallPresented,
   paywallResultToEvent,
@@ -101,22 +103,37 @@ export async function presentPaywallIfNeeded(
     if (typeof Purchases.getOfferings === "function") {
       try {
         const { resolveOffering } = await import("~/lib/experiments/paywallOffering");
-        choice = await resolveOffering();
+        choice = resolveOffering(customerInfo.originalAppUserId);
       } catch {
         /* Fall back to the current offering. */
       }
     }
+    // Start attribution in parallel. A slow native digest or unavailable storage
+    // must never hold up the sheet or the entitlement result.
+    const attribution = (async () => {
+      const [{ getInstallAnchor }, { beginOfferPresentation, lookupPurchase }] = await Promise.all([
+        import("~/lib/install-anchor"),
+        import("~/lib/experiments/purchaseAttribution"),
+      ]);
+      const anchor = getInstallAnchor();
+      void observeCustomerInfo(customerInfo, anchor, lookupPurchase);
+      const scope = await customerScope(customerInfo, anchor);
+      return scope ? { scope, finish: beginOfferPresentation(scope, choice) } : undefined;
+    })().catch(() => undefined);
     const advisory = options.advisory && choice?.variant !== "harder_paywall";
     emitPaywallPresented(triggerSource, choice?.offering.identifier);
 
     setStatusBarStyle("light", true);
-    let paywallResult: PAYWALL_RESULT;
+    let paywallResult: PAYWALL_RESULT = PAYWALL_RESULT.ERROR;
     try {
       paywallResult = await RevenueCatUI.presentPaywallIfNeeded({
         requiredEntitlementIdentifier: PRO_ENTITLEMENT_ID,
         ...(choice ? { offering: choice.offering } : {}),
       });
     } finally {
+      void attribution
+        .then((entry) => entry?.finish(paywallResult === PAYWALL_RESULT.PURCHASED))
+        .catch(() => {});
       setStatusBarStyle("auto", true);
     }
 
@@ -126,18 +143,31 @@ export async function presentPaywallIfNeeded(
         paywallResult
       )
     ) {
-      try {
-        const { trackExperimentExposure } = await import("~/lib/experiments/useExperiment");
-        trackExperimentExposure(choice.key, choice.variant);
-      } catch {
-        /* Analytics must never affect access. */
-      }
+      const { key, variant } = choice;
+      void attribution
+        .then(async (entry) => {
+          if (!entry) return;
+          const { trackExperimentExposure } = await import("~/lib/experiments/useExperiment");
+          trackExperimentExposure(key, variant, entry.scope);
+        })
+        .catch(() => {
+          /* Analytics must never affect access. */
+        });
     }
     // Emit the funnel event corresponding to the paywall result. Single source
     // of truth for completed or dismissed paywalls. Entitlement changes drive trial metrics.
     const mapped = paywallResultToEvent(paywallResult, triggerSource);
     if (mapped) {
-      emitFunnelEvent(mapped.type, { triggerSource: mapped.triggerSource });
+      emitFunnelEvent(mapped.type, {
+        triggerSource: mapped.triggerSource,
+        detail: choice
+          ? {
+              experimentKey: choice.key,
+              variant: choice.variant,
+              offeringId: choice.offering.identifier,
+            }
+          : undefined,
+      });
     }
 
     switch (paywallResult) {

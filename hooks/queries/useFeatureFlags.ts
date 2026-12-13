@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { reviewApi } from "~/data/supabase-api/ReviewApi";
 
-export function useFeatureFlag(key: string): { enabled: boolean; isLoading: boolean } {
-  const { data, isLoading } = useQuery({
+export function useFeatureFlag(key: string) {
+  const { data, isLoading, isSuccess } = useQuery({
     queryKey: ["featureFlag", key],
     networkMode: "always",
     queryFn: () => reviewApi.fetchFeatureFlag(key),
@@ -10,5 +10,10 @@ export function useFeatureFlag(key: string): { enabled: boolean; isLoading: bool
     gcTime: 30 * 60 * 1000,
   });
 
-  return { enabled: data?.enabled ?? false, isLoading };
+  // A failed refresh can leave the previous result in the query cache.
+  return {
+    enabled: data?.enabled ?? false,
+    isLoading,
+    isAvailable: isSuccess && data?.isAvailable === true,
+  };
 }

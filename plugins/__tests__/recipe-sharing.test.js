@@ -3,7 +3,30 @@ const os = require("os");
 const path = require("path");
 const plist = require("@expo/plist").default;
 const xcode = require("xcode");
-const { customizeExtension, ensureShareExtensionDependency } = require("../withRecipeSharing");
+const {
+  customizeExtension,
+  customizeAndroidActivity,
+  ensureShareExtensionDependency,
+} = require("../withRecipeSharing");
+
+it("normalizes text before Expo receives either Android launch path and survives regeneration", () => {
+  const checkedIn = fs.readFileSync(
+    path.resolve(__dirname, "../../android/app/src/main/java/app/cookkit/cookkit/MainActivity.kt"),
+    "utf8"
+  );
+  const template = checkedIn
+    .replace(
+      /  \/\/ Cookkit: incoming text shares[\s\S]*?  \/\/ Cookkit: end incoming text shares\n\n/,
+      ""
+    )
+    .replace("    normalizeRecipeShare(intent)\n", "");
+  const generated = customizeAndroidActivity(template);
+  expect(generated).toMatch(/normalizeRecipeShare\(intent\)\n\s*super\.onCreate\(null\)/);
+  expect(generated).toMatch(/normalizeRecipeShare\(intent\)\n\s*super\.onNewIntent\(intent\)/);
+  expect(generated).toBe(checkedIn);
+  expect(customizeAndroidActivity(generated)).toBe(generated);
+  expect(() => customizeAndroidActivity("class MissingLifecycle")).toThrow(/MainActivity/);
+});
 
 it("makes the share extension discoverable for signing without duplicating its target dependency", () => {
   const project = xcode.project(

@@ -1,3 +1,5 @@
+import { resolveOffering } from "~/lib/experiments/paywallOffering";
+import { customerScope, emitFunnelEvent } from "~/lib/analytics/funnel-events";
 import { presentPaywall, presentPaywallIfNeeded, readEntitlement } from "../subscription-utils";
 import { arePaywallsEnabled } from "../paywall-flags";
 import { log } from "../logger";
@@ -6,13 +8,21 @@ import { invalidateSubscriptionEntitlementsQuery } from "~/lib/subscription-quer
 import Purchases from "react-native-purchases";
 import RevenueCatUI, { PAYWALL_RESULT } from "react-native-purchases-ui";
 
+jest.mock("~/lib/experiments/paywallOffering", () => ({ resolveOffering: jest.fn() }));
+jest.mock("~/lib/experiments/useExperiment", () => ({ trackExperimentExposure: jest.fn() }));
+jest.mock("~/lib/experiments/purchaseAttribution", () => ({
+  beginOfferPresentation: () => jest.fn(),
+}));
+jest.mock("~/lib/install-anchor", () => ({ getInstallAnchor: () => ({ installId: "demo" }) }));
 jest.mock("../paywall-flags", () => ({ arePaywallsEnabled: jest.fn(() => true) }));
 
 jest.mock("react-native-purchases", () => {
   return {
     getCustomerInfo: jest.fn(),
+    getOfferings: jest.fn(),
     default: {
       getCustomerInfo: jest.fn(),
+      getOfferings: jest.fn(),
     },
   };
 });
@@ -40,6 +50,8 @@ jest.mock("~/lib/subscription-query-sync", () => ({
 // Mock the funnel-analytics path so this test (which exercises the paywall
 // switch) does not pull in the MMKV storage chain via lib/install-anchor.
 jest.mock("~/lib/analytics/funnel-events", () => ({
+  customerScope: jest.fn(async () => "test-scope"),
+  observeCustomerInfo: jest.fn(async () => {}),
   emitPaywallPresented: jest.fn(),
   emitFunnelEvent: jest.fn(),
   paywallResultToEvent: jest.fn((result) => ({ type: "trial_started", triggerSource: "unknown" })),
@@ -176,6 +188,44 @@ describe("subscription-utils", () => {
       expect(RevenueCatUI.presentPaywallIfNeeded).not.toHaveBeenCalled();
     });
 
+    it.each(["control", "harder_paywall"])(
+      "applies the %s decision only after an eligible presentation",
+      async (variant) => {
+        const offering = { identifier: variant, availablePackages: [] };
+        (Purchases.getCustomerInfo as jest.Mock).mockResolvedValueOnce({
+          originalAppUserId: "rc-customer",
+          entitlements: { active: {} },
+        });
+        (resolveOffering as jest.Mock).mockReturnValueOnce({
+          key: "harder_paywall",
+          variant,
+          offering,
+        });
+        (RevenueCatUI.presentPaywallIfNeeded as jest.Mock).mockResolvedValueOnce(
+          PAYWALL_RESULT.CANCELLED
+        );
+        const granted = await presentPaywallIfNeeded({
+          advisory: true,
+          triggerSource: "ingredient_confirmation",
+        });
+        expect(granted).toBe(variant === "control");
+        expect(resolveOffering).toHaveBeenCalledWith("rc-customer");
+        expect(RevenueCatUI.presentPaywallIfNeeded).toHaveBeenCalledWith(
+          expect.objectContaining({ offering })
+        );
+        expect(emitFunnelEvent).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            detail: expect.objectContaining({
+              experimentKey: "harder_paywall",
+              variant,
+              offeringId: variant,
+            }),
+          })
+        );
+      }
+    );
+
     it("should return false when paywall is NOT_PRESENTED", async () => {
       const mockCustomerInfo = {
         entitlements: {
@@ -291,4 +341,20 @@ describe("subscription-utils", () => {
       expect(log.error).toHaveBeenCalledWith("Error in presentPaywallIfNeeded:", error);
     });
   });
+});
+
+it("a stalled analytics scope does not delay access to the native paywall", async () => {
+  (Purchases.getCustomerInfo as jest.Mock).mockResolvedValueOnce({
+    originalAppUserId: "demo",
+    entitlements: { active: {} },
+  });
+  (customerScope as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+  (RevenueCatUI.presentPaywallIfNeeded as jest.Mock).mockResolvedValueOnce(
+    PAYWALL_RESULT.PURCHASED
+  );
+  const result = await Promise.race([
+    presentPaywallIfNeeded(),
+    new Promise((resolve) => setImmediate(() => resolve("delayed"))),
+  ]);
+  expect(result).toBe(true);
 });

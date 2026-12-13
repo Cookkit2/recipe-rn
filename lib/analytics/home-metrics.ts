@@ -21,14 +21,19 @@ let touch: { x: number; y: number; time: number } | undefined;
 
 // Only send an anonymous install, bucket, and aggregate counts. Never include
 // touch coordinates, recipe identifiers, ingredient names, or search text.
-function record(current: Cohort, name: string, values: Record<string, number> = {}) {
+function record(
+  current: Cohort,
+  name: string,
+  values: Record<string, number> = {},
+  occurredAt = Date.now()
+) {
   try {
     const { installId, installAnchorTs } = getInstallAnchor();
     Sentry.logger.info("home:" + name, {
       installId,
       trial: current.trial,
       variant: current.variant,
-      day: Math.floor((Date.now() - installAnchorTs) / 86_400_000),
+      day: Math.floor((occurredAt - installAnchorTs) / 86_400_000),
       ...values,
     });
   } catch {
@@ -67,8 +72,8 @@ export function homeTouchEnd({ nativeEvent }: GestureResponderEvent) {
   )
     cohort.taps++;
 }
-export function homeMilestone(name: Milestone) {
+export function homeMilestone(name: Milestone, occurredAt = Date.now()) {
   if (!cohort || cohort.reached.has(name)) return;
   cohort.reached.add(name);
-  record(cohort, name, { taps: cohort.taps });
+  record(cohort, name, { taps: cohort.taps }, occurredAt);
 }

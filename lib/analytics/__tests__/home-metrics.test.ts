@@ -51,3 +51,10 @@ it("records foreground retention by day, drops context on rollback and tolerates
   homeMilestone("trial_started");
   expect(log).not.toHaveBeenCalled();
 });
+
+it("uses the store event time when a Day 0 trial is observed after midnight", () => {
+  beginHomeVisit("tabs", "tabs");
+  jest.setSystemTime(1_000 + 86_400_000);
+  homeMilestone("trial_started", 2_000);
+  expect(log).toHaveBeenCalledWith("home:trial_started", expect.objectContaining({ day: 0 }));
+});

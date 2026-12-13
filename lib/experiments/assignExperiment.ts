@@ -56,9 +56,10 @@ export function assignExperiment(
   if (variants.length === 0) {
     throw new Error(`assignExperiment: variants must be non-empty (key="${key}")`);
   }
-  // Namespace the hash input by key so two experiments with the same variant
-  // lists don't bucket an install identically (independent per-experiment
-  // assignment).
-  const hash = hashStringToUint32(`${installId}::${key}`);
-  return variants[hash % variants.length] as string;
+  // FNV-1a's low bit only reflects parity. Taking it modulo two couples
+  // unrelated comparisons perfectly. Mix all bits before selecting a bucket.
+  let hash = hashStringToUint32(`${installId}::${key}`);
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return variants[((hash ^ (hash >>> 16)) >>> 0) % variants.length] as string;
 }

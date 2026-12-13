@@ -2,7 +2,7 @@ import "~/global.css";
 import "~/lib/restore-app-theme";
 import React, { useEffect, useMemo } from "react";
 import { useNavigationContainerRef } from "expo-router";
-import { LogBox, Platform, View } from "react-native";
+import { AppState, LogBox, Platform, View } from "react-native";
 import { PortalHost } from "@rn-primitives/portal";
 import { setAndroidNavigationBar } from "~/lib/android-navigation-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -37,9 +37,8 @@ import { NotificationProvider } from "~/lib/notifications";
 import { getInstallAnchor } from "~/lib/install-anchor";
 import { homeTouchStart, homeTouchEnd } from "~/lib/analytics/home-metrics";
 import {
-  diffCustomerInfo,
+  observeCustomerInfo,
   emitAppFirstOpen,
-  emitFunnelEvent,
   emitSessionStart,
 } from "~/lib/analytics/funnel-events";
 
@@ -62,14 +61,6 @@ const usePlatformSpecificSetup = Platform.select({
   android: useSetAndroidNavigationBar,
   default: noop,
 });
-
-/**
- * Previous CustomerInfo snapshot, used by the customerInfoUpdateListener to
- * diff entitlement transitions (cancel / refund / activation) for funnel
- * analytics (issue #718). Module-scoped because the listener is registered
- * once on idle init and must remember state across its callbacks.
- */
-let prevCustomerInfo: CustomerInfo | null = null;
 
 const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: !isRunningInExpoGo(),
@@ -277,6 +268,8 @@ function useRevenueCatSetup() {
     if (!arePaywallsEnabled()) return;
 
     let customerInfoListener: CustomerInfoUpdateListener | undefined;
+    let stopRefresh: (() => void) | undefined;
+    let disposed = false;
 
     const handle = requestIdleCallback(() => {
       const appleApiKey =
@@ -294,29 +287,49 @@ function useRevenueCatSetup() {
       Purchases.setLogLevel(LOG_LEVEL.ERROR);
       Purchases.configure({ apiKey });
 
-      customerInfoListener = (customerInfo: CustomerInfo) => {
-        // Diff against the previously seen CustomerInfo to derive funnel
-        // transitions (entitlement_changed / paid_converted / cancel /
-        // refund / Day-0 cancel) per issue #718. Each emit() is wrapped in
-        // try/catch internally so analytics cannot break this listener.
-        try {
-          const anchor = getInstallAnchor();
-          for (const evt of diffCustomerInfo(prevCustomerInfo, customerInfo, anchor)) {
-            emitFunnelEvent(
-              evt.type,
-              evt.triggerSource ? { triggerSource: evt.triggerSource } : {}
-            );
-          }
-        } catch {
-          /* analytics must never break the entitlement cache invalidation */
-        }
-        prevCustomerInfo = customerInfo;
+      // Never put a flag fetch on the first paywall's presentation path.
+      const refresh = () => {
+        void import("~/lib/experiments/paywallOffering")
+          .then(({ refreshOfferings }) => {
+            if (!disposed) return refreshOfferings();
+          })
+          .catch(() => {
+            /* The native offering remains available. */
+          });
+      };
+      refresh();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") refresh();
+      });
+      stopRefresh = () => subscription.remove();
+
+      const observe = (info: CustomerInfo) => {
+        if (disposed) return;
+        void import("~/lib/experiments/purchaseAttribution")
+          .then(({ lookupPurchase }) => {
+            if (!disposed) return observeCustomerInfo(info, getInstallAnchor(), lookupPurchase);
+          })
+          .catch(() => {
+            /* Optional analytics. */
+          });
+      };
+      customerInfoListener = (info) => {
         invalidateSubscriptionEntitlementsQuery();
+        observe(info);
       };
       Purchases.addCustomerInfoUpdateListener(customerInfoListener);
+      // A listener may first fire only after a purchase. Seed the comparison
+      // with the pre-purchase state, ignoring late or duplicate snapshots.
+      void Purchases.getCustomerInfo()
+        .then(observe)
+        .catch(() => {
+          /* Offline. */
+        });
     });
 
     return () => {
+      disposed = true;
+      stopRefresh?.();
       cancelIdleCallback(handle);
       if (customerInfoListener) {
         Purchases.removeCustomerInfoUpdateListener(customerInfoListener);
