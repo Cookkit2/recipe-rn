@@ -34,6 +34,9 @@ jest.mock("~/app/meal-plan/components/RecipeSelectionSheet", () => ({
 jest.mock("lucide-uniwind", () => ({ ChevronLeftIcon: () => null, ChevronRightIcon: () => null }));
 jest.mock("~/components/ui/typography", () => ({ P: "Text" }));
 jest.mock("~/components/ui/button", () => ({ Button: "View" }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ left: 0, right: 72, top: 0, bottom: 0 }),
+}));
 jest.mock("expo-router", () => {
   const React = require("react");
   const { View, Text } = require("react-native");

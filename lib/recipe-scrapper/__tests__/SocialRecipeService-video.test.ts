@@ -60,6 +60,65 @@ describe("social video recipe fallback", () => {
     globalThis.fetch = originalFetch;
   });
 
+  it("captures a short-link redirect even when the supplied caption finishes first", async () => {
+    const canonical = "https://www.tiktok.com/@chef/video/7538296153562008840";
+    globalThis.fetch = jest.fn(async () =>
+      Object.defineProperty(new Response(""), "url", { value: canonical + "?tracking=private" })
+    );
+    generate.mockResolvedValueOnce(result);
+    const analysis = await new SocialRecipeService().analyzeForRecipe({
+      platform: "tiktok",
+      url: url + "?tracking=private",
+      text: "Whisk 5 eggs and steam for 15 minutes.",
+    });
+    expect(analysis.recipe?.resolvedTikTokPost).toEqual({
+      id: "7538296153562008840",
+      url: canonical,
+    });
+    expect(generate.mock.calls[0]?.[0].prompt).not.toContain("tracking=private");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the final canonical post when requesting the cover after page extraction", async () => {
+    const canonical = "https://www.tiktok.com/@chef/video/7538296153562008840";
+    globalThis.fetch = jest.fn(async () =>
+      Object.defineProperty(
+        new Response('<meta name="description" content="Whisk 5 eggs and steam for 15 minutes.">'),
+        "url",
+        { value: canonical + "?tracking=private" }
+      )
+    );
+    generate.mockResolvedValueOnce(result);
+    const analysis = await new SocialRecipeService().analyzeForRecipe({ platform: "tiktok", url });
+    expect(analysis.recipe?.resolvedTikTokPost?.url).toBe(canonical);
+    expect(readRecipeVideoCoverFrames).toHaveBeenCalledWith(canonical, expect.any(Object));
+  });
+
+  it.each([
+    [url, "https://www.tiktok.com.attacker.test/@chef/video/7538296153562008840"],
+    [
+      "https://www.tiktok.com/@chef/video/7300000000000000000",
+      "https://www.tiktok.com/@chef/video/7538296153562008840",
+    ],
+  ])(
+    "ignores unrelated redirects for %s and keeps the model out of post identity",
+    async (source, spoof) => {
+      globalThis.fetch = jest.fn(async () =>
+        Object.defineProperty(new Response(""), "url", { value: spoof })
+      );
+      const parsed = JSON.parse(result);
+      parsed.recipe.resolvedTikTokPost = { id: "7538296153562008840" };
+      generate.mockResolvedValueOnce(JSON.stringify(parsed));
+      const analysis = await new SocialRecipeService().analyzeForRecipe({
+        platform: "tiktok",
+        url: source,
+        text: "Whisk 5 eggs and steam for 15 minutes.",
+      });
+      expect(analysis.recipe).toBeDefined();
+      expect(analysis.recipe?.resolvedTikTokPost).toBeUndefined();
+    }
+  );
+
   it("combines spoken instructions and frame observations with the ingredient caption", async () => {
     generate
       .mockResolvedValueOnce(notRecipe)
@@ -141,6 +200,8 @@ describe("social video recipe fallback", () => {
         url: sharedUrl,
       });
       expect(analysis.recipe).toBeDefined();
+      if (sharedUrl.startsWith("https://vt."))
+        expect(analysis.recipe?.resolvedTikTokPost?.id).toBe("7538296153562008840");
       expect(generate.mock.calls[0]?.[0].prompt).toContain("Steam for 15 minutes.");
       expect(read).not.toHaveBeenCalled();
       expect(analysis.recipe?.steps.map((step) => step.description)).toEqual([

@@ -220,7 +220,7 @@ export const recipeImportApi = {
   ): Promise<YouTubeImportResult> {
     // Step 1: Analyze URL type
     onStatusChange?.("validating-url");
-    log.info("Recipe Import: Analyzing URL...", url);
+    log.info("Recipe Import: Analyzing URL...");
 
     const urlAnalysis = analyzeUrl(url);
 
@@ -440,7 +440,7 @@ export const recipeImportApi = {
         // SocialRecipeService handles the fetch internally and falls back to
         // empty metadata if the platform blocks scraping.
         onStatusChange?.("fetching-social");
-        log.info(`${platformName} Import: Fetching content...`, url);
+        log.info(`${platformName} Import: Fetching content...`);
 
         const analysisResult = await socialRecipeService.analyzeForRecipe({
           platform,
@@ -466,7 +466,7 @@ export const recipeImportApi = {
           );
         }
 
-        log.info(`${platformName} Import: Recipe extracted:`, analysisResult.recipe.title);
+        log.info(`${platformName} Import: Recipe extracted.`);
 
         return await this._finalizeImport(
           analysisResult.recipe,
@@ -577,6 +577,7 @@ export const recipeImportApi = {
         difficultyStars: generatedRecipe.difficultyStars,
         servings: generatedRecipe.servings,
         sourceUrl,
+        resolvedTikTokPost: generatedRecipe.resolvedTikTokPost,
         calories: generatedRecipe.calories,
         tags: generatedRecipe.tags,
         steps: generatedRecipe.steps,

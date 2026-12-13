@@ -1,6 +1,8 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
+  - CookkitLayout (1.0.0):
+    - ExpoModulesCore
   - CookkitVideo (1.0.0):
     - ExpoModulesCore
   - DoubleConversion (1.1.6):
@@ -109,6 +111,8 @@ PODS:
   - ExpoModulesWorklets (58.0.22):
     - ExpoModulesCore
     - ExpoModulesJSI
+  - ExpoNetwork (58.0.6):
+    - ExpoModulesCore
   - ExpoNotifications (58.1.5):
     - ExpoModulesCore
   - ExpoRouter (58.0.23):
@@ -2638,6 +2642,7 @@ PODS:
 
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
+  - CookkitLayout (from `../modules/cookkit-layout/ios`)
   - CookkitVideo (from `../modules/cookkit-video/ios`)
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - EASClient (from `../node_modules/expo-eas-client/ios`)
@@ -2665,6 +2670,7 @@ DEPENDENCIES:
   - ExpoModulesCore (from `../node_modules/expo-modules-core`)
   - ExpoModulesJSI (from `../node_modules/expo-modules-jsi/apple`)
   - ExpoModulesWorklets (from `../node_modules/expo-modules-core`)
+  - ExpoNetwork (from `../node_modules/expo-network/ios`)
   - ExpoNotifications (from `../node_modules/expo-notifications/ios`)
   - ExpoRouter (from `../node_modules/expo-router/ios`)
   - ExpoSecureStore (from `../node_modules/expo-secure-store/ios`)
@@ -2812,6 +2818,8 @@ SPEC REPOS:
 EXTERNAL SOURCES:
   boost:
     :path: build/rndeps-facades/boost
+  CookkitLayout:
+    :path: "../modules/cookkit-layout/ios"
   CookkitVideo:
     :path: "../modules/cookkit-video/ios"
   DoubleConversion:
@@ -2866,6 +2874,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-modules-jsi/apple"
   ExpoModulesWorklets:
     :path: "../node_modules/expo-modules-core"
+  ExpoNetwork:
+    :path: "../node_modules/expo-network/ios"
   ExpoNotifications:
     :path: "../node_modules/expo-notifications/ios"
   ExpoRouter:
@@ -3116,6 +3126,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 2a9d6e1d9873337543f08d9dbc007b288f4e113b
+  CookkitLayout: 93b6936cac9be7185ebed520ba9e01360f079d8a
   CookkitVideo: b58aff1f89090778d035170f58b3e6b688ae1982
   DoubleConversion: e85e4faac763226bfd1cc4c6a98d8355149b27a5
   EASClient: 6fcbaa6430883fd0fbda39928cd994d4116bfd50
@@ -3143,6 +3154,7 @@ SPEC CHECKSUMS:
   ExpoModulesCore: b488fecfef62ddc399d927ab91783e877c4c56b4
   ExpoModulesJSI: c9c0f51a8d697acd389d9d62e7607e37433b5c1a
   ExpoModulesWorklets: 732571d0eb77490afb453b46c2a7cb1a73dff592
+  ExpoNetwork: e84ff129846dc6c535054db63df0c3ab0a543541
   ExpoNotifications: cf9c6c2d03c3cf801be923091eb06b07e792be2f
   ExpoRouter: 0158cd137b6dce3a12fc5ca54709f8f750ea48e8
   ExpoSecureStore: fe38b7c23d08d3fc293b7301f4068c35ba26a9ae

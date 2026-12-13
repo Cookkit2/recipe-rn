@@ -9,6 +9,9 @@ let mockItems: Leftover[];
 let mockLoading = false;
 let mockError: Error | null = null;
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ left: 0, right: 72, top: 0, bottom: 0 }),
+}));
 jest.mock("expo-router", () => {
   const { Pressable } = require("react-native");
   return {
@@ -83,6 +86,7 @@ it("keeps one page scroll view mounted while loading resolves into leftovers", a
   mockLoading = true;
   const screen = await render(<LeftoversPage />);
   const page = screen.getByTestId("leftovers-scroll");
+  expect(page).toHaveStyle({ marginRight: 72, marginLeft: 0 });
   mockLoading = false;
   await screen.rerender(<LeftoversPage />);
   expect(screen.getByTestId("leftovers-scroll")).toBe(page);

@@ -88,10 +88,11 @@ export async function scheduleExpiryReengagementNotification(): Promise<void> {
   const recipeIds = recipes.slice(0, MAX_RECIPE_LINKS).map((r) => r.recipe.id);
 
   const title = "Use these ingredients soon";
+  const action = recipeIds.length ? "Tap for recipe ideas." : "Tap to view your pantry.";
   const body =
     expiringCount === 1
-      ? "1 ingredient in your pantry is expiring soon. Tap for recipe ideas."
-      : `${expiringCount} ingredients in your pantry are expiring soon. Tap for recipe ideas.`;
+      ? `1 ingredient in your pantry is expiring soon. ${action}`
+      : `${expiringCount} ingredients in your pantry are expiring soon. ${action}`;
 
   try {
     await scheduleNotification({

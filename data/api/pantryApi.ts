@@ -23,6 +23,7 @@ import {
 } from "./api-helpers";
 import { persistPantryBatch } from "./pantry-batch";
 import { ingredientCatalog } from "~/data/services/ingredientCatalog";
+import { canAccessStock, prepareStockRemoval } from "~/data/services/householdScope";
 
 import type { AssistantPantryInput, AssistantPantryResult } from "~/types/AssistantPantryMutation";
 import { normalizeIngredientIdentity } from "~/utils/ingredient-identity";
@@ -88,12 +89,30 @@ async function addPantryItemCore(
   return convertedItem;
 }
 
+type UpdatedPantryItem = PantryItem & { depleted?: true };
+
 /** Update a pantry item – shared by updatePantryItem & updatePantryItemResult. */
-async function updatePantryItemCore(id: string, updates: Partial<PantryItem>): Promise<PantryItem> {
+async function updatePantryItemCore(
+  id: string,
+  updates: Partial<PantryItem>
+): Promise<UpdatedPantryItem> {
   const stock = await databaseFacade.getStockById(id);
 
   if (!stock) {
     throw new Error("Stock item not found");
+  }
+
+  // The ingredient editor can decrement to zero. A shared removal is intentionally
+  // hidden from subsequent stock reads, so return a receipt instead of refetching it.
+  if (stock.householdId && updates.quantity === 0) {
+    const [receipt] = await convertStockToPantryItemBatch([stock]);
+    if (!receipt) throw new Error("Stock item not found");
+    await database.write(async () => {
+      if (!canAccessStock(stock) || stock._raw._status === "deleted")
+        throw new Error("Stock item not found");
+      await database.batch([prepareStockRemoval(stock)]);
+    });
+    return { ...receipt, quantity: 0, depleted: true, updated_at: stock.updatedAt };
   }
 
   const originalName = stock.name;
@@ -109,6 +128,7 @@ async function updatePantryItemCore(id: string, updates: Partial<PantryItem>): P
       : undefined;
   await database.write(async () => {
     if (
+      !canAccessStock(stock) ||
       stock.name !== originalName ||
       stock.baseIngredientId !== originalReference ||
       stock._raw._status === "deleted"
@@ -238,7 +258,7 @@ export const pantryApi = {
   /**
    * Update an existing pantry item
    */
-  async updatePantryItem(id: string, updates: Partial<PantryItem>): Promise<PantryItem> {
+  async updatePantryItem(id: string, updates: Partial<PantryItem>): Promise<UpdatedPantryItem> {
     return withErrorLogging(() => updatePantryItemCore(id, updates), "Error updating pantry item");
   },
 

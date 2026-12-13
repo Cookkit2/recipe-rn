@@ -35,8 +35,9 @@ export default function MealSlot({
               disabled={dragState.isDragging}
               onPress={() => onPress?.(date, mealSlot)}
               accessibilityRole="button"
-              accessibilityLabel={`Add another dish to ${mealSlot}`}
-              className="py-1"
+              accessibilityLabel={`Add another dish to ${mealSlot} on ${date.toLocaleDateString()}`}
+              accessibilityState={{ disabled: dragState.isDragging }}
+              className="min-h-11 justify-center py-1"
             >
               <P className="text-xs text-muted-foreground">+ Add dish</P>
             </Pressable>
@@ -47,6 +48,7 @@ export default function MealSlot({
             onPress={() => onPress?.(date, mealSlot)}
             accessibilityRole="button"
             accessibilityLabel={`Add ${mealSlot} on ${date.toLocaleDateString()}`}
+            accessibilityState={{ disabled: dragState.isDragging }}
             className="min-h-16 items-center justify-center"
           >
             <P className="text-xs text-muted-foreground capitalize">+ {mealSlot}</P>

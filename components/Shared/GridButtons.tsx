@@ -18,7 +18,12 @@ export default function GridButtons<T>({
   return (
     <View className="flex-row flex-wrap mt-2 -mx-1">
       {buttons.map((item, index) => (
-        <View key={`group-button-${index}`} className="basis-1/3 p-1">
+        <View
+          key={`group-button-${index}`}
+          className="p-1"
+          // Percentage widths recalculate when a native modal or fold changes its width.
+          style={{ width: "33.333333%" }}
+        >
           <SharedGroupButton
             item={item}
             selected={value.includes(item.value)}

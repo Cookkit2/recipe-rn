@@ -13,7 +13,7 @@ interface AuthCardProps extends ViewProps {
 export function AuthCard({ title, subtitle, children, className, ...props }: AuthCardProps) {
   return (
     <Card
-      className={cn("w-full max-w-sm mx-auto bg-card/95 backdrop-blur-sm", className)}
+      className={cn("w-full max-w-sm mx-auto self-center bg-card/95 backdrop-blur-sm", className)}
       {...props}
     >
       {(title || subtitle) && (

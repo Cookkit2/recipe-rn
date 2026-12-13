@@ -34,12 +34,16 @@ import { Separator } from "~/components/ui/separator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextShimmer from "~/components/ui/TextShimmer";
 import { useSelectionHaptic } from "~/hooks/useSelectionHaptic";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { TEST_IDS } from "~/constants/test-ids";
 
 interface AddToPlanModalProps {
   /**
    * The recipe ID to add to the meal plan
    */
   recipeId: string;
+  initialServings?: number;
+  onSaveServings?: (servings: number) => void;
 }
 
 const MEAL_SLOT_OPTIONS: GroupButton<MealSlot>[] = [
@@ -55,16 +59,22 @@ const MEAL_SLOT_OPTIONS: GroupButton<MealSlot>[] = [
  * A modal sheet for selecting a date and meal slot before adding a recipe to the meal plan.
  * This replaces the simple add/remove toggle with a more detailed calendar-based selection.
  */
-export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
+export default function AddToPlanModal({
+  recipeId,
+  initialServings,
+  onSaveServings,
+}: AddToPlanModalProps) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
+  const { isDualPane } = useFoldableLayout();
   const { data: recipe } = useRecipe(recipeId);
   const addToMealPlan = useAddToMealPlan();
 
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [selectedMealSlot, setSelectedMealSlot] = useState<MealSlot>("dinner");
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [servings, setServings] = useState(recipe?.servings ?? 2);
+  const [draftServings, setServings] = useState<number>();
+  const servings = draftServings ?? initialServings ?? recipe?.servings ?? 2;
 
   const handleHapticFeedback = useSelectionHaptic();
 
@@ -96,6 +106,7 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
         mealSlot: selectedMealSlot,
       });
 
+      onSaveServings?.(servings);
       handleHapticFeedback();
       router.back();
     } catch (error) {
@@ -105,7 +116,8 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
     recipeId,
     selectedDate,
     selectedMealSlot,
-    recipe,
+    servings,
+    onSaveServings,
     addToMealPlan,
     router,
     handleHapticFeedback,
@@ -194,79 +206,87 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Servings</H4>
-            </View>
-            <View className="flex-row items-center justify-center gap-4 mt-4">
-              <Button
-                size="icon"
-                variant="ghost"
-                className="rounded-full"
-                enableDebounce={false}
-                disabled={servings <= 1}
-                onPress={() => servings > 1 && setServings(servings - 1)}
-                accessibilityLabel="Decrease servings"
-              >
-                <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
-              </Button>
-              <Separator orientation="vertical" />
-              <View className="flex-row gap-1">
-                <SlidingNumber value={servings} />
-                <P className="font-urbanist-semibold text-foreground/80 pt-1">servings</P>
+        <View className="w-full max-w-xl self-center">
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Servings</H4>
               </View>
-              <Separator orientation="vertical" />
-              <Button
-                size="icon"
-                variant="ghost"
-                className="rounded-full"
-                enableDebounce={false}
-                onPress={() => setServings(servings + 1)}
-                accessibilityLabel="Increase servings"
-              >
-                <PlusIcon className="text-foreground" size={20} strokeWidth={2.618} />
-              </Button>
-            </View>
-          </CardContent>
-        </Card>
-        {/* Date Selection */}
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Select Date</H4>
-            </View>
-            <Pressable
-              onPress={() => setShowDatePicker(true)}
-              className="w-full"
-              accessibilityRole="button"
-              accessibilityLabel="Open date picker"
-              accessibilityHint="Opens a date picker to select a date"
-            >
-              <View className="flex-row items-center gap-3">
-                <CalendarIcon size={18} className="text-muted-foreground" />
-                <P className="text-lg font-urbanist-semibold text-foreground">
-                  {format(selectedDate, "EEEE, MMM d, yyyy")}
-                </P>
+              <View className="flex-row items-center justify-center gap-4 mt-4">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="rounded-full"
+                  enableDebounce={false}
+                  disabled={servings <= 1}
+                  onPress={() => servings > 1 && setServings(servings - 1)}
+                  accessibilityLabel="Decrease servings"
+                >
+                  <MinusIcon className="text-foreground" size={20} strokeWidth={2.618} />
+                </Button>
+                <Separator orientation="vertical" />
+                <View
+                  accessible
+                  accessibilityLabel={`${servings} ${servings === 1 ? "serving" : "servings"}`}
+                  className="flex-row gap-1"
+                >
+                  <SlidingNumber value={servings} />
+                  <P className="font-urbanist-semibold text-foreground/80 pt-1">
+                    {servings === 1 ? "serving" : "servings"}
+                  </P>
+                </View>
+                <Separator orientation="vertical" />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="rounded-full"
+                  enableDebounce={false}
+                  onPress={() => setServings(servings + 1)}
+                  accessibilityLabel="Increase servings"
+                >
+                  <PlusIcon className="text-foreground" size={20} strokeWidth={2.618} />
+                </Button>
               </View>
-            </Pressable>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+          {/* Date Selection */}
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Select Date</H4>
+              </View>
+              <Pressable
+                onPress={() => setShowDatePicker(true)}
+                className="w-full"
+                accessibilityRole="button"
+                accessibilityLabel="Open date picker"
+                accessibilityHint="Opens a date picker to select a date"
+              >
+                <View className="flex-row items-center gap-3">
+                  <CalendarIcon size={18} className="text-muted-foreground" />
+                  <P className="text-lg font-urbanist-semibold text-foreground">
+                    {format(selectedDate, "EEEE, MMM d, yyyy")}
+                  </P>
+                </View>
+              </Pressable>
+            </CardContent>
+          </Card>
 
-        {/* Meal Slot Selection */}
-        <Card className="mx-6 mt-4 border-none shadow-none">
-          <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-            <View className="gap-1">
-              <H4 className="font-urbanist-bold">Meal Time</H4>
-            </View>
-            <SegmentedButtons
-              columns={2}
-              buttons={MEAL_SLOT_OPTIONS}
-              value={selectedMealSlot}
-              onValueChange={handleMealSlotChange}
-            />
-          </CardContent>
-        </Card>
+          {/* Meal Slot Selection */}
+          <Card className="mx-6 mt-4 border-none shadow-none">
+            <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+              <View className="gap-1">
+                <H4 className="font-urbanist-bold">Meal Time</H4>
+              </View>
+              <SegmentedButtons
+                columns={isDualPane ? 4 : 2}
+                buttons={MEAL_SLOT_OPTIONS}
+                value={selectedMealSlot}
+                onValueChange={handleMealSlotChange}
+              />
+            </CardContent>
+          </Card>
+        </View>
       </ScrollView>
       <View
         pointerEvents="box-none"
@@ -278,7 +298,9 @@ export default function AddToPlanModal({ recipeId }: AddToPlanModalProps) {
           variant="secondary"
           className="rounded-2xl border-continuous bg-foreground/80"
           onPress={handleAddToPlan}
-          disabled={addToMealPlan.isPending || !selectedDate || !selectedMealSlot}
+          testID={TEST_IDS.recipe.addToPlanButton}
+          accessibilityLabel="Add to Meal Plan"
+          disabled={!recipe || addToMealPlan.isPending || !selectedDate || !selectedMealSlot}
         >
           <TextShimmer className="flex-row items-center gap-2 justify-center">
             {addToMealPlan.isPending && <ActivityIndicator />}

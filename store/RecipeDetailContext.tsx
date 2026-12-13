@@ -5,6 +5,7 @@ import useRecipeScaling from "~/hooks/useRecipeScaling";
 interface RecipeDetailContextType {
   // UI State
   servings: number;
+  selectedServings?: number;
   updateServings: (servings: number) => void;
 
   // Scaled ingredients
@@ -23,7 +24,9 @@ export function RecipeDetailProvider({
   children: React.ReactNode;
   recipe?: Recipe | null;
 }) {
-  const [servings, setServings] = useState<number>(recipe?.servings ?? 1);
+  const [selectedServings, setServings] = useState<number>();
+  // A direct link to the plan sheet has no detail screen to initialize the selection.
+  const servings = selectedServings ?? recipe?.servings ?? 1;
 
   // Use the recipe scaling hook to get scaled ingredients
   const scalingResult = useRecipeScaling(recipe, servings);
@@ -37,6 +40,7 @@ export function RecipeDetailProvider({
     <RecipeDetailContext.Provider
       value={{
         servings,
+        selectedServings,
         updateServings,
         scaledIngredients: scalingResult.scaledIngredients,
         originalServings: scalingResult.originalServings,

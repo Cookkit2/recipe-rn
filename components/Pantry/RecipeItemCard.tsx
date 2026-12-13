@@ -14,6 +14,8 @@ import useButtonAnimation from "~/hooks/animation/useButtonAnimations";
 import { BookOpenIcon, CheckCircleIcon, HeartIcon } from "lucide-uniwind";
 import { useToggleFavorite } from "~/hooks/queries/useFavorites";
 import { cn } from "~/lib/utils";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { LinearGradient } from "expo-linear-gradient";
 
 interface RecipeItemCardProps {
   recipe: Recipe;
@@ -22,6 +24,8 @@ interface RecipeItemCardProps {
   titleClassName?: string;
   /** Optional engagement callback fired on card press (e.g. for nudge analytics). */
   onEngage?: (recipeId: string) => void;
+  presentation?: "standard" | "featured" | "compact";
+  featuredImageHeight?: number;
 }
 
 function RecipeItemCard({
@@ -30,9 +34,12 @@ function RecipeItemCard({
   matchCategory,
   titleClassName,
   onEngage,
+  presentation = "standard",
+  featuredImageHeight,
 }: RecipeItemCardProps) {
   const { animatedStyle, roundedStyle, onPressIn, onPressOut } = useButtonAnimation(true, 24);
   const toggleFavorite = useToggleFavorite();
+  const { isDualPane } = useFoldableLayout();
 
   const canMake = completionPercentage === 100;
   const hasIngredients = completionPercentage !== undefined && completionPercentage > 0;
@@ -41,17 +48,100 @@ function RecipeItemCard({
   const getCategoryColor = () => {
     switch (matchCategory) {
       case "can_make_now":
-        return "text-green-400";
+        return isDualPane ? "text-green-600 dark:text-green-400" : "text-green-400";
       case "missing_1_2":
-        return "text-amber-400";
+        return isDualPane ? "text-amber-600 dark:text-amber-400" : "text-amber-400";
       case "missing_3_plus":
-        return "text-red-400";
+        return isDualPane ? "text-red-600 dark:text-red-400" : "text-red-400";
       default:
         return "text-muted-foreground";
     }
   };
 
   const categoryLabel = matchCategory ? RECIPE_MATCH_CATEGORY_LABELS[matchCategory] : undefined;
+
+  if (presentation !== "standard") {
+    const featured = presentation === "featured";
+    return (
+      <Animated.View
+        className="p-3"
+        style={animatedStyle}
+        testID={featured ? "featured-recipe" : "recipe-suggestion"}
+      >
+        <Link href={`/recipes/${recipe.id}`} asChild>
+          <ScrollAwarePressable
+            accessibilityRole="button"
+            accessibilityLabel={recipe.title}
+            accessibilityHint={`View recipe for ${recipe.title}`}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onEngage?.(recipe.id.toString());
+            }}
+            onPressIn={onPressIn}
+            onPressOut={onPressOut}
+          >
+            <View
+              className={cn("overflow-hidden bg-muted", featured ? "rounded-3xl" : "rounded-2xl")}
+              style={
+                featured
+                  ? featuredImageHeight !== undefined
+                    ? { height: featuredImageHeight, width: "100%" }
+                    : { aspectRatio: 1.6 }
+                  : { height: 92, width: "100%" }
+              }
+            >
+              {recipe.imageUrl ? (
+                <Link.AppleZoom>
+                  <Image
+                    source={{ uri: recipe.imageUrl }}
+                    style={styles.image}
+                    contentFit="cover"
+                    transition={{ duration: 150, effect: "cross-dissolve" }}
+                    recyclingKey={recipe.id}
+                    collapsable={false}
+                    accessibilityLabel={`Image of ${recipe.title}`}
+                  />
+                </Link.AppleZoom>
+              ) : (
+                <View className="flex-1 items-center justify-center">
+                  <BookOpenIcon size={32} className="text-muted-foreground" />
+                </View>
+              )}
+              {featured && (
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={["transparent", "rgba(0,0,0,0.85)"]}
+                  locations={[0.25, 1]}
+                  style={StyleSheet.absoluteFill}
+                />
+              )}
+              {featured && (
+                <View className="absolute bottom-0 left-0 right-0 p-4" pointerEvents="none">
+                  <H4 className="font-urbanist-semibold text-white text-xl" numberOfLines={3}>
+                    {recipe.title}
+                  </H4>
+                  <P className="font-urbanist-medium text-white/80 text-sm mt-1">
+                    {(recipe.cookMinutes ?? 0) + (recipe.prepMinutes ?? 0)} min
+                    {canMake ? " · Ready to cook" : ""}
+                  </P>
+                </View>
+              )}
+            </View>
+            {!featured && (
+              <View className="pt-2">
+                <H4 className="font-urbanist-medium text-foreground text-base" numberOfLines={3}>
+                  {recipe.title}
+                </H4>
+                <P className="text-muted-foreground text-sm mt-1">
+                  {(recipe.cookMinutes ?? 0) + (recipe.prepMinutes ?? 0)} min
+                </P>
+              </View>
+            )}
+          </ScrollAwarePressable>
+        </Link>
+      </Animated.View>
+    );
+  }
 
   return (
     <Animated.View key={recipe.id} className="p-3 flex-1" style={[animatedStyle]}>
@@ -124,7 +214,8 @@ function RecipeItemCard({
           <View className="mt-2">
             <H4
               className={cn(
-                "text-white/90 opacity-80 mb-[0.5] font-urbanist-regular",
+                isDualPane ? "text-foreground/90" : "text-white/90 opacity-80",
+                "mb-[0.5] font-urbanist-regular",
                 titleClassName
               )}
             >

@@ -8,6 +8,7 @@ import type {
 } from "~/data/db/models";
 import { normalizeIngredientIdentity, normalizeStockUnit } from "~/utils/ingredient-identity";
 import { catalogIdentityForName } from "~/data/services/catalogIdentity";
+import { canAccessStock } from "~/data/services/householdScope";
 import { resolvePantryItemReference, type PantryCreateInput } from "./api-helpers";
 
 function batchKey(item: PantryCreateInput): string {
@@ -89,7 +90,9 @@ export async function persistPantryBatch(
     // A shared display name cannot silently substitute a conflicting catalog ID.
     const identities = new Map<string, Set<string>>();
     for (const item of [
-      ...existing.map((row) => ({ name: row.name, base_ingredient_id: row.baseIngredientId })),
+      ...existing
+        .filter(canAccessStock)
+        .map((row) => ({ name: row.name, base_ingredient_id: row.baseIngredientId })),
       ...resolved,
     ]) {
       if (!item.base_ingredient_id) continue;

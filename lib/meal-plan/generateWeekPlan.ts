@@ -84,6 +84,8 @@ export interface WeekPlanResult {
 }
 
 export interface GenerateWeekPlanOptions {
+  occupied?: ReadonlyArray<{ date: Date; mealSlot: string; recipeId: string; servings: number }>;
+  coverage?: ReadonlyMap<string, number>;
   /** Sorted (best-first) candidate recipes to draw from. */
   candidates: Recipe[];
   /** Start of the week to plan (day-0 of the plan). */
@@ -171,7 +173,8 @@ export function assignMealsToSlots(options: GenerateWeekPlanOptions): WeekPlanRe
   } = options;
 
   const baseDay = startOfDay(weekStart);
-  const usedRecipeIds = new Set<string>();
+  const occupied = options.occupied ?? [];
+  const usedRecipeIds = new Set(occupied.map((row) => row.recipeId));
   const meals: PlannedMeal[] = [];
   // Running macro totals for the CURRENT day, used to greedily steer picks.
   const dayTotals: NutritionSummary = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
@@ -188,9 +191,19 @@ export function assignMealsToSlots(options: GenerateWeekPlanOptions): WeekPlanRe
     // remainingSlotsThisDay tracks how many slots still need filling on the
     // current day; the scorer divides the remaining headroom by this so each
     // slot is responsible for an equal share of what's left.
-    let remainingSlotsThisDay = mealSlots.length;
+    const date = new Date(baseDay);
+    date.setDate(date.getDate() + dayOffset);
+    const existing = occupied.filter((row) => startOfDay(row.date).getTime() === date.getTime());
+    for (const meal of existing) {
+      const recipe = candidates.find((item) => item.id === meal.recipeId);
+      if (recipe) addToDayTotal(dayTotals, recipe, meal.servings);
+    }
+    const openSlots = [...new Set(mealSlots)].filter(
+      (slot) => !existing.some((row) => row.mealSlot === slot)
+    );
+    let remainingSlotsThisDay = openSlots.length;
 
-    for (const mealSlot of mealSlots) {
+    for (const mealSlot of openSlots) {
       const pick = pickForSlot(
         candidates,
         usedRecipeIds,
@@ -204,8 +217,6 @@ export function assignMealsToSlots(options: GenerateWeekPlanOptions): WeekPlanRe
       }
 
       usedRecipeIds.add(pick.id);
-      const date = new Date(baseDay);
-      date.setDate(date.getDate() + dayOffset);
 
       const servings = computeSlotServings(pick, targetServings);
       meals.push({
@@ -215,7 +226,7 @@ export function assignMealsToSlots(options: GenerateWeekPlanOptions): WeekPlanRe
         mealSlot,
         servings,
         recipeServings: pick.servings ?? 0,
-        completionPercentage: 0,
+        completionPercentage: options.coverage?.get(pick.id) ?? 0,
       });
 
       // Roll this meal into the day's running total (per-serving scaled), then

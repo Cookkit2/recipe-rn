@@ -9,6 +9,7 @@ jest.mock("~/data/db/database", () => {
   };
   return {
     database: {
+      localStorage: { get: jest.fn(), set: jest.fn() },
       collections: {
         get: jest.fn((table: string) => (table === "stock" ? stockCollection : null)),
       },
@@ -19,6 +20,9 @@ jest.mock("~/data/db/database", () => {
   };
 });
 
+jest.mock("~/auth/AuthStore", () => ({
+  useAuthStore: { getState: () => ({ user: { id: "member" } }) },
+}));
 jest.mock("~/data/supabase-api/HouseholdApi", () => ({
   householdApi: {
     getSharedStock: jest.fn().mockResolvedValue([]),
@@ -41,6 +45,7 @@ jest.mock("@nozbe/watermelondb", () => ({
   },
 }));
 
+import { useHouseholdStore } from "~/store/HouseholdStore";
 import { HouseholdSyncService } from "../HouseholdSyncService";
 import { householdApi } from "~/data/supabase-api/HouseholdApi";
 import { database as mockDb } from "~/data/db/database";
@@ -58,6 +63,7 @@ function makeMockQueue() {
 function makeStockRow(overrides: Partial<any> = {}) {
   return {
     supabaseId: "stock-1",
+    householdId: "household-1",
     name: "Milk",
     baseIngredientId: undefined as string | null | undefined,
     quantity: 1,
@@ -89,6 +95,7 @@ describe("HouseholdSyncService pullRemoteChanges — LWW guard (audit defect #1,
 
     (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
       {
+        household_id: "household-1",
         id: "stock-1",
         name: "Milk",
         quantity: 2, // staler remote value
@@ -312,6 +319,7 @@ describe("household stock catalog identity", () => {
       stockCollection.fetch.mockResolvedValueOnce([local]);
       (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
         {
+          household_id: "household-1",
           id: "stock-1",
           name: "Milk",
           updated_at: "2024-02-01T00:00:00Z",
@@ -334,6 +342,7 @@ describe("household stock catalog identity", () => {
     });
     (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
       {
+        household_id: "household-1",
         id: "remote-stock",
         name: "Milk",
         base_ingredient_id: catalogId,
@@ -379,4 +388,29 @@ describe("legacy null catalog reference upload", () => {
       (householdApi.upsertSharedStock as jest.Mock).mock.calls[0][0][0].base_ingredient_id
     ).toBeNull();
   });
+});
+
+it("does not replay a stale offline quantity and informs the member when the newer edit wins", async () => {
+  jest.clearAllMocks();
+  const local = makeStockRow({ quantity: 4 });
+  stockCollection.fetch.mockResolvedValue([local]);
+  (householdApi.getSharedStock as jest.Mock).mockResolvedValueOnce([
+    {
+      id: "stock-1",
+      quantity: 2,
+      name: "Milk",
+      updated_at: "2024-03-01T00:00:00Z",
+      household_id: "household-1",
+    },
+  ]);
+  const queue = makeMockQueue();
+  queue.drain.mockImplementation(async (_id, write) =>
+    write([{ id: "stock-1", quantity: 4, updated_at: "2024-02-01T00:00:00Z" }])
+  );
+  const service = new HouseholdSyncService(queue as any);
+  await Promise.all([service.syncHousehold("household-1"), service.syncHousehold("household-1")]);
+  expect(queue.drain).toHaveBeenCalledTimes(1);
+  expect(householdApi.upsertSharedStock).not.toHaveBeenCalled();
+  expect(useHouseholdStore.getState().conflict?.before.name).toBe("Milk");
+  expect(local.quantity).toBe(2);
 });

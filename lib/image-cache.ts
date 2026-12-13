@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 import { Image } from "expo-image";
 import type { ImageCacheConfig } from "expo-image";
@@ -13,14 +14,7 @@ import { log } from "~/utils/logger";
  * This tier map selects conservative limits per device capability tier, with
  * the historical defaults applying only to the high tier.
  *
- * Tier resolution is deliberately conservative and does NOT assume a native
- * device-capability module is present. `expo-device` is not currently a
- * dependency (verified), and pulling it in just to read device memory is
- * out-of-scope for this incremental hardening. Instead `resolveImageCacheTier`
- * uses a `Platform.OS`-only heuristic that resolves to `mid` by default — the
- * safe default that avoids both low-end thrash and high-end underuse. A future
- * pass can plug in `expo-device` (or a native capability signal) to refine the
- * tier without changing this module's API.
+ * Native iOS builds report physical memory. Unsupported clients use the mid tier.
  */
 export type DeviceTier = "low" | "mid" | "high";
 
@@ -67,15 +61,17 @@ export interface DeviceCapabilitySignal {
 const LOW_MEMORY_THRESHOLD_BYTES = 3 * 1024 * 1024 * 1024; // < 3 GB => low tier
 const HIGH_MEMORY_THRESHOLD_BYTES = 6 * 1024 * 1024 * 1024; // >= 6 GB => high tier
 
-/**
- * Default capability provider. Today there is no native device-capability
- * module in the dependency tree, so this intentionally returns no signal and
- * `resolveImageCacheTier` falls back to `mid`. Plugging in `expo-device` later
- * means overriding this provider only — the tier map and resolution logic are
- * unchanged.
- */
 function defaultCapabilityProvider(): DeviceCapabilitySignal {
-  return {};
+  if (Platform.OS !== "ios") return {};
+  try {
+    return {
+      totalMemoryBytes: requireOptionalNativeModule<{ physicalMemory?: () => number }>(
+        "CookkitLayout"
+      )?.physicalMemory?.(),
+    };
+  } catch {
+    return {};
+  }
 }
 
 /**

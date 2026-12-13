@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 import { Image } from "expo-image";
 import { log } from "~/utils/logger";
 
+const mockMemory = jest.fn();
+jest.mock("expo-modules-core", () => ({
+  requireOptionalNativeModule: () => ({ physicalMemory: mockMemory }),
+}));
 // Mock the dependencies
 jest.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -21,6 +25,11 @@ jest.mock("~/utils/logger", () => ({
 }));
 
 describe("resolveImageCacheTier", () => {
+  it("reads the native physical memory signal for iOS cache defaults", () => {
+    const { resolveImageCacheConfig } = require("../image-cache");
+    mockMemory.mockReturnValueOnce(2 * 1024 ** 3);
+    expect(resolveImageCacheConfig().maxMemoryCount).toBe(80);
+  });
   it("resolves to 'low' for devices with < 3 GB memory", () => {
     const { resolveImageCacheTier } = require("../image-cache");
     expect(resolveImageCacheTier({ totalMemoryBytes: 2 * 1024 * 1024 * 1024 })).toBe("low");

@@ -2,6 +2,8 @@ import { setStatusBarStyle } from "expo-status-bar";
 import Purchases, { type PurchasesEntitlementInfo } from "react-native-purchases";
 import RevenueCatUI, { PAYWALL_RESULT } from "react-native-purchases-ui";
 import {
+  customerScope,
+  observeCustomerInfo,
   emitFunnelEvent,
   emitPaywallPresented,
   paywallResultToEvent,
@@ -11,8 +13,8 @@ import { invalidateSubscriptionEntitlementsQuery } from "~/lib/subscription-quer
 import { log } from "./logger";
 import { arePaywallsEnabled } from "./paywall-flags";
 
-// Must match RevenueCat dashboard entitlement identifier (see customerInfo.entitlements.active)
-const ENTITLEMENT_IDENTIFIER = "Pro";
+import { activePro, PRO_ENTITLEMENT_ID } from "./pro-entitlement";
+import type { OfferingChoice } from "~/lib/experiments/paywallOffering";
 
 /**
  * Read the active Pro entitlement from RevenueCat's cached CustomerInfo.
@@ -35,9 +37,7 @@ export async function readEntitlement(): Promise<PurchasesEntitlementInfo | null
     }
 
     const customerInfo = await Purchases.getCustomerInfo();
-    log.info("Customer Info:", customerInfo);
-    // Use the same entitlement identifier as configured in RevenueCat dashboard
-    return customerInfo.entitlements.active[ENTITLEMENT_IDENTIFIER] ?? null;
+    return activePro(customerInfo);
   } catch (e) {
     log.error("Error getting customer info:", e);
     return null;
@@ -73,6 +73,8 @@ export interface PresentPaywallOptions {
    * gating surface can be analyzed independently. Defaults to `'unknown'`.
    */
   triggerSource?: FunnelTriggerSource;
+  /** Preserve the non-blocking ingredient confirmation except for a deliberate harder offer. */
+  advisory?: boolean;
 }
 
 export async function presentPaywallIfNeeded(
@@ -84,10 +86,9 @@ export async function presentPaywallIfNeeded(
   try {
     // Get fresh customer info from RevenueCat
     const customerInfo = await Purchases.getCustomerInfo();
-    log.info("presentPaywallIfNeeded - Customer Info:", customerInfo);
 
     // Check if user has active Pro entitlement
-    const hasActiveSubscription = customerInfo.entitlements.active[ENTITLEMENT_IDENTIFIER];
+    const hasActiveSubscription = activePro(customerInfo);
 
     if (hasActiveSubscription) {
       // User already has a valid subscription, no need to show paywall
@@ -98,35 +99,88 @@ export async function presentPaywallIfNeeded(
 
     // No active subscription, show paywall
     log.info("No active subscription, presenting paywall");
-    emitPaywallPresented(triggerSource);
+    let choice: OfferingChoice | null = null;
+    if (typeof Purchases.getOfferings === "function") {
+      try {
+        const { resolveOffering } = await import("~/lib/experiments/paywallOffering");
+        choice = resolveOffering(customerInfo.originalAppUserId);
+      } catch {
+        /* Fall back to the current offering. */
+      }
+    }
+    // Start attribution in parallel. A slow native digest or unavailable storage
+    // must never hold up the sheet or the entitlement result.
+    const attribution = (async () => {
+      const [{ getInstallAnchor }, { beginOfferPresentation, lookupPurchase }] = await Promise.all([
+        import("~/lib/install-anchor"),
+        import("~/lib/experiments/purchaseAttribution"),
+      ]);
+      const anchor = getInstallAnchor();
+      void observeCustomerInfo(customerInfo, anchor, lookupPurchase);
+      const scope = await customerScope(customerInfo, anchor);
+      return scope ? { scope, finish: beginOfferPresentation(scope, choice) } : undefined;
+    })().catch(() => undefined);
+    const advisory = options.advisory && choice?.variant !== "harder_paywall";
+    emitPaywallPresented(triggerSource, choice?.offering.identifier);
+
     setStatusBarStyle("light", true);
-    let paywallResult: PAYWALL_RESULT;
+    let paywallResult: PAYWALL_RESULT = PAYWALL_RESULT.ERROR;
     try {
       paywallResult = await RevenueCatUI.presentPaywallIfNeeded({
-        requiredEntitlementIdentifier: ENTITLEMENT_IDENTIFIER,
+        requiredEntitlementIdentifier: PRO_ENTITLEMENT_ID,
+        ...(choice ? { offering: choice.offering } : {}),
       });
     } finally {
+      void attribution
+        .then((entry) => entry?.finish(paywallResult === PAYWALL_RESULT.PURCHASED))
+        .catch(() => {});
       setStatusBarStyle("auto", true);
     }
 
+    if (
+      choice &&
+      [PAYWALL_RESULT.PURCHASED, PAYWALL_RESULT.RESTORED, PAYWALL_RESULT.CANCELLED].includes(
+        paywallResult
+      )
+    ) {
+      const { key, variant } = choice;
+      void attribution
+        .then(async (entry) => {
+          if (!entry) return;
+          const { trackExperimentExposure } = await import("~/lib/experiments/useExperiment");
+          trackExperimentExposure(key, variant, entry.scope);
+        })
+        .catch(() => {
+          /* Analytics must never affect access. */
+        });
+    }
     // Emit the funnel event corresponding to the paywall result. Single source
-    // of truth for trial_started / paid_converted / paywall_dismissed.
+    // of truth for completed or dismissed paywalls. Entitlement changes drive trial metrics.
     const mapped = paywallResultToEvent(paywallResult, triggerSource);
     if (mapped) {
-      emitFunnelEvent(mapped.type, { triggerSource: mapped.triggerSource });
+      emitFunnelEvent(mapped.type, {
+        triggerSource: mapped.triggerSource,
+        detail: choice
+          ? {
+              experimentKey: choice.key,
+              variant: choice.variant,
+              offeringId: choice.offering.identifier,
+            }
+          : undefined,
+      });
     }
 
     switch (paywallResult) {
       case PAYWALL_RESULT.NOT_PRESENTED:
         log.info("Paywall not presented");
         invalidateSubscriptionEntitlementsQuery();
-        return false;
+        return !!options.advisory;
       case PAYWALL_RESULT.ERROR:
         log.error("Paywall error");
-        return false;
+        return !!options.advisory;
       case PAYWALL_RESULT.CANCELLED:
         log.info("Paywall cancelled by user");
-        return false;
+        return advisory ?? false;
       case PAYWALL_RESULT.PURCHASED:
         log.info("User purchased subscription");
         invalidateSubscriptionEntitlementsQuery();
@@ -141,6 +195,6 @@ export async function presentPaywallIfNeeded(
     }
   } catch (e) {
     log.error("Error in presentPaywallIfNeeded:", e);
-    return false;
+    return !!options.advisory;
   }
 }

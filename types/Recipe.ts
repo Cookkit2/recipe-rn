@@ -24,6 +24,7 @@ export type StepPageData = {
 
 export interface Recipe {
   id: string;
+  isCatalogRecipe?: boolean;
   title: string;
   description: string;
   imageUrl: string; // Main image for the recipe

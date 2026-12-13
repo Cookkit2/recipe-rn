@@ -35,16 +35,17 @@ export default function StepHeaderBar() {
     <>
       <View className="flex flex-row items-center gap-4 px-4" style={{ paddingTop: top + 8 }}>
         <Progress animatedValue={progressPercentage} className="flex-1 h-6" />
-        {/* <Button
-          size="icon"
+        <Button
+          accessibilityLabel="Cooking help"
+          size="icon-lg"
           variant="ghost"
           className="rounded-full"
           onPress={() => setHelpOpen(true)}
         >
           <HelpCircleIcon className="text-foreground" />
-        </Button> */}
+        </Button>
         <Button
-          size="icon"
+          size="icon-lg"
           variant="ghost"
           className="rounded-full"
           onPress={handleClose}

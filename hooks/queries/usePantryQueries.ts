@@ -201,14 +201,16 @@ export function useUpdatePantryItem() {
     onSuccess: async (updatedItem) => {
       queryClient.setQueryData<PantryItem[]>(pantryQueryKeys.items(), (oldData) => {
         if (!oldData) return oldData;
+        if (updatedItem.depleted) return oldData.filter((item) => item.id !== updatedItem.id);
         return oldData.map((item) => (item.id === updatedItem.id ? updatedItem : item));
       });
 
       queryClient.invalidateQueries({ queryKey: pantryQueryKeys.expiring() });
       invalidateAfterPantryChange(queryClient);
-      void rescheduleExpiryNotification(updatedItem).catch((error) =>
-        log.warn("Expiry reminder update failed", error)
-      );
+      const reminder = updatedItem.depleted
+        ? cancelExpiryNotification(updatedItem.id)
+        : rescheduleExpiryNotification(updatedItem);
+      void reminder.catch((error) => log.warn("Expiry reminder update failed", error));
     },
   });
 }

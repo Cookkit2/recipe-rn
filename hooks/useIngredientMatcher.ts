@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 
 import { ingredientClarification } from "~/utils/ingredient-identity";
 import { normalizeRecipeIngredient } from "~/utils/recipe-ingredient-match";
@@ -104,19 +104,17 @@ export function useIngredientMatcher(
   // Build index memoized - only rebuilds when pantryItems changes
   const pantryIndex = useMemo(() => buildPantryIndex(pantryItems), [pantryItems]);
 
-  // Keep a ref to avoid rebuilding callbacks on every render
-  const pantryIndexRef = useRef(pantryIndex);
-  pantryIndexRef.current = pantryIndex;
+  // Recipe details memoize their missing list against these callbacks. Publish a
+  // new callback when stock loads or changes, including a household switch.
+  const findMatch = useCallback(
+    (ingredient: RecipeIngredient): PantryItem | null => {
+      const normalizedName = normalizeRecipeIngredient(ingredient.name);
 
-  /**
-   * Find a matching pantry item for a single ingredient using O(1) index lookup
-   */
-  const findMatch = useCallback((ingredient: RecipeIngredient): PantryItem | null => {
-    const normalizedName = normalizeRecipeIngredient(ingredient.name);
-
-    if (ingredientClarification(ingredient.name)) return null;
-    return pantryIndexRef.current.get(normalizedName) ?? null;
-  }, []);
+      if (ingredientClarification(ingredient.name)) return null;
+      return pantryIndex.get(normalizedName) ?? null;
+    },
+    [pantryIndex]
+  );
 
   /**
    * Match all ingredients against pantry items

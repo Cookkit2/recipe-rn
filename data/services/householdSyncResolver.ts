@@ -10,9 +10,8 @@
  * the strategy locked in `docs/adr/004-sync-conflict-resolution.md`
  * (server-authoritative hybrid, LWW by `updated_at`).
  *
- * The comparison is intentionally simple: the row with the greater server-clock
- * `updated_at` wins. Equality / unknown timestamps fall back to server authority
- * (apply the remote), matching the existing realtime guard's behavior.
+ * Only strictly newer remote rows replace a local edit. Identical timestamps
+ * are replayed events. Missing or malformed remote timestamps cannot win.
  */
 
 /**

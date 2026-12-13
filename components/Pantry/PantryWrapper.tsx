@@ -1,6 +1,8 @@
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { Platform, Pressable, View, useWindowDimensions } from "react-native";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { TEST_IDS } from "~/constants/test-ids";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { P } from "~/components/ui/typography";
 import RecipeButton from "~/components/Pantry/RecipeButton";
 import Animated, {
   useAnimatedStyle,
@@ -15,12 +17,20 @@ import useDeviceCornerRadius from "~/hooks/useDeviceCornerRadius";
 import { SNAP_THRESHOLD } from "~/constants/pantry";
 import { usePantryStore } from "~/store/PantryContext";
 import IngredientLists from "~/components/Pantry/IngredientLists";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { setStatusBarStyle } from "expo-status-bar";
 import type { usePantryPullSearch } from "~/hooks/usePantryPullSearch";
 import { SearchEntrance } from "~/components/Search/SearchEntrance";
 import { SearchPreview } from "~/components/Search/SearchPreview";
 import { scheduleAfterInitialRender } from "~/lib/schedule-after-render";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { FoldableGeometryContext } from "~/hooks/FoldableGeometryContext";
+import FoldableLayoutView from "~/components/Shared/FoldableLayoutView";
+import {
+  clearLayoutRect,
+  resolvePaneArrangement,
+  safeContentRect,
+} from "~/hooks/foldable-geometry";
 
 const loadRecipeCategories = () => import("./RecipeCategoryButtonGroup");
 const loadRecipeLists = () => import("./RecipeLists");
@@ -31,6 +41,17 @@ const loadSearchContent = () =>
 const RecipeCategoryButtonGroup = lazy(loadRecipeCategories);
 const RecipeLists = lazy(loadRecipeLists);
 const SearchContent = lazy(loadSearchContent);
+const Planner = lazy(() =>
+  import("~/app/meal-plan").then(({ MealPlanContent }) => ({ default: MealPlanContent }))
+);
+const homeTabs = ["Pantry", "Discover", "Plan"] as const;
+export type HomeTab = (typeof homeTabs)[number];
+type PantryProps = {
+  pullSearch: ReturnType<typeof usePantryPullSearch>;
+  tab?: HomeTab;
+  onSelectTab?: (tab: HomeTab) => void;
+  showTonight?: boolean;
+};
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -40,14 +61,62 @@ const SPRING_CONFIG = {
   stiffness: 500,
 };
 
-export default function PantryWrapper({
-  pullSearch,
-}: {
-  pullSearch: ReturnType<typeof usePantryPullSearch>;
-}) {
+export default function PantryWrapper(props: PantryProps) {
+  return (
+    <FoldableLayoutView testID={TEST_IDS.home.screen} className="flex-1 bg-background">
+      <PantryContent {...props} />
+    </FoldableLayoutView>
+  );
+}
+
+function PantryContent({ pullSearch, tab, onSelectTab, showTonight }: PantryProps) {
   const borderRadius = useDeviceCornerRadius();
-  const { height: screenHeight } = useWindowDimensions();
-  const { top } = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const layout = useFoldableLayout();
+  const { geometry } = layout;
+  const { top, left, right, bottom } = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  // A short landscape window can fit two panes only before the toolbar is
+  // reserved. Give the lists, cards and filter chips the same usable bounds.
+  const contentGeometry = useMemo(() => {
+    if (!layout.isDualPane) return geometry;
+    const insets = geometry?.insets ?? { top, left, right, bottom };
+    return {
+      width: layout.width,
+      height: layout.height,
+      insets: { ...insets, top: Math.max(insets.top, headerHeight + 12) },
+      regions: geometry?.regions ?? [],
+    };
+  }, [layout, geometry, headerHeight, top, left, right, bottom]);
+  const panes = contentGeometry && resolvePaneArrangement(contentGeometry);
+  const isDualPane = panes !== null;
+  const safeBounds = geometry ? safeContentRect(geometry) : null;
+  const singleBounds =
+    geometry && safeBounds && !isDualPane
+      ? clearLayoutRect(
+          safeBounds,
+          geometry.regions.filter((region) => region.isActive)
+        )
+      : null;
+  const constrainedSinglePane =
+    singleBounds &&
+    safeBounds &&
+    (singleBounds.width !== safeBounds.width || singleBounds.height !== safeBounds.height)
+      ? singleBounds
+      : null;
+  const screenHeight = constrainedSinglePane?.height ?? windowHeight;
+  const activeTab = isDualPane || constrainedSinglePane ? undefined : tab;
+  const hidePantry = activeTab !== undefined && activeTab !== "Pantry";
+  const searching = pullSearch.phase !== "closed";
+  // iOS adjusts the list under the transparent native header automatically.
+  // Android only reports the status bar in the safe area.
+  const contentTop = constrainedSinglePane
+    ? 0
+    : Platform.OS === "android"
+      ? Math.max(top, headerHeight)
+      : top;
+  const contentLeft = constrainedSinglePane ? 0 : left;
+  const contentRight = constrainedSinglePane ? 0 : right;
 
   const {
     isRecipeOpen,
@@ -59,7 +128,7 @@ export default function PantryWrapper({
     expandedHeight,
   } = usePantryStore();
 
-  const [recipesMounted, setRecipesMounted] = useState(isRecipeOpen);
+  const [recipesMounted, setRecipesMounted] = useState(isRecipeOpen || isDualPane);
   const [pantryReady, setPantryReady] = useState(false);
   const markPantryReady = useCallback(() => setPantryReady(true), []);
   useEffect(() => {
@@ -86,8 +155,11 @@ export default function PantryWrapper({
     };
   }, [pantryReady]);
   useEffect(() => {
-    if (isRecipeOpen) setRecipesMounted(true);
-  }, [isRecipeOpen]);
+    if (isRecipeOpen || isDualPane) setRecipesMounted(true);
+    if (isDualPane) {
+      translateY.value = 0;
+    }
+  }, [isRecipeOpen, isDualPane, translateY]);
 
   // The Babel plugin tracks the closure; dependency arrays warn on native.
   const entranceOffset = useDerivedValue(() => withSpring(isRecipeOpen ? 1 : 0, SPRING_CONFIG));
@@ -144,6 +216,20 @@ export default function PantryWrapper({
 
   // Update container style to work with pan gesture
   const containerStyle = useAnimatedStyle(() => {
+    if (isDualPane) {
+      return {
+        borderBottomLeftRadius: 0,
+        borderBottomRightRadius: 0,
+        borderTopRightRadius: 0,
+        borderTopLeftRadius: 0,
+        marginHorizontal: 0,
+        marginTop: 0,
+        marginBottom: 0,
+        paddingTop: 0,
+        paddingLeft: 0,
+        paddingRight: 0,
+      };
+    }
     return {
       borderBottomLeftRadius: withTiming(
         isRecipeOpen ? borderRadius - 8 : 0,
@@ -159,16 +245,18 @@ export default function PantryWrapper({
       marginTop: withSpring(isRecipeOpen ? 8 : 0, SPRING_CONFIG),
       // Keep spacing in sync with the sheet height, but avoid re-starting a spring on every frame
       marginBottom: isRecipeOpen ? collapsedHeight - translateY.value : 0,
-      paddingTop: withSpring(isRecipeOpen ? top - 8 : top, SPRING_CONFIG),
+      paddingTop: withSpring(isRecipeOpen ? contentTop - 8 : contentTop, SPRING_CONFIG),
+      paddingLeft: contentLeft,
+      paddingRight: contentRight,
     };
   });
 
   const closeRecipe = useCallback(() => {
-    if (isRecipeOpen) {
+    if (!isDualPane && isRecipeOpen) {
       updateRecipeOpen(false);
       translateY.value = withSpring(0, SPRING_CONFIG);
     }
-  }, [isRecipeOpen, updateRecipeOpen, translateY]);
+  }, [isDualPane, isRecipeOpen, updateRecipeOpen, translateY]);
 
   const recipeGroupStyle = useAnimatedStyle(() => {
     const visibleHeight = collapsedHeight - 8 - translateY.value;
@@ -180,45 +268,169 @@ export default function PantryWrapper({
     };
   });
 
-  return (
-    <View testID={TEST_IDS.home.screen} collapsable={false} className="flex-1 bg-background">
+  const content = (
+    <View collapsable={false} className="flex-1 bg-background">
       <Animated.View
         testID="pantry-home-content"
-        className="relative flex-1 bg-black rounded-xl"
-        style={pullSearch.homeStyle}
+        accessibilityElementsHidden={searching}
+        importantForAccessibility={searching ? "no-hide-descendants" : "auto"}
+        className={
+          isDualPane
+            ? "relative flex-1 flex-row bg-background rounded-xl"
+            : "relative flex-1 bg-black rounded-xl"
+        }
+        style={[
+          pullSearch.homeStyle,
+          constrainedSinglePane && {
+            position: "absolute",
+            left: constrainedSinglePane.x,
+            top: constrainedSinglePane.y,
+            width: constrainedSinglePane.width,
+            height: constrainedSinglePane.height,
+          },
+        ]}
       >
         <AnimatedPressable
-          className="relative flex-1 bg-background overflow-hidden"
-          style={containerStyle}
+          testID="pantry-ingredient-panel"
+          accessible={false}
+          accessibilityElementsHidden={hidePantry}
+          importantForAccessibility={hidePantry ? "no-hide-descendants" : "auto"}
+          className="relative flex-1 min-w-0 bg-background overflow-hidden"
+          style={[
+            containerStyle,
+            hidePantry && { display: "none" },
+            isDualPane &&
+              panes && {
+                position: "absolute",
+                left: panes.primary.x,
+                top: panes.primary.y,
+                width: panes.primary.width,
+                height: panes.primary.height,
+              },
+          ]}
           onPress={closeRecipe}
         >
-          <IngredientLists pullSearch={pullSearch} onReady={markPantryReady} />
+          <IngredientLists
+            pullSearch={pullSearch}
+            onReady={markPantryReady}
+            showTonight={showTonight}
+            tabbed={!!activeTab}
+          />
         </AnimatedPressable>
 
-        <RecipeButton />
+        {isDualPane && panes ? (
+          <View
+            key="recipe-sheet-dual"
+            testID={TEST_IDS.home.recipeSheet}
+            className="overflow-hidden bg-card rounded-[28px]"
+            style={{
+              position: "absolute",
+              left: panes.secondary.x,
+              top: panes.secondary.y,
+              width: panes.secondary.width,
+              height: panes.secondary.height,
+            }}
+          >
+            <View className="px-5 pt-5 pb-2">
+              <P className="text-foreground font-urbanist-semibold text-lg">Cook next</P>
+            </View>
+            {recipesMounted && (
+              <Suspense fallback={null}>
+                <RecipeCategoryButtonGroup />
+              </Suspense>
+            )}
+            {recipesMounted && (
+              <Suspense fallback={<View className="flex-1" />}>
+                <RecipeLists active={true} presentation="featured" />
+              </Suspense>
+            )}
+          </View>
+        ) : activeTab ? (
+          <>
+            {hidePantry && (
+              <View
+                className="flex-1 bg-background"
+                style={{ paddingTop: Math.max(top, headerHeight) + 8 }}
+              >
+                <Suspense fallback={<View className="flex-1" />}>
+                  {activeTab === "Plan" ? (
+                    <Planner embedded />
+                  ) : (
+                    <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>
+                      <RecipeCategoryButtonGroup standalone />
+                      <RecipeLists active presentation="discover" />
+                    </View>
+                  )}
+                </Suspense>
+              </View>
+            )}
+            <View
+              accessibilityRole="tablist"
+              className="flex-row bg-background border-t border-border gap-1 pt-2"
+              style={{
+                paddingLeft: left + 12,
+                paddingRight: right + 12,
+                paddingBottom: Math.max(8, bottom),
+              }}
+            >
+              {homeTabs.map((label) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="tab"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: label === activeTab }}
+                  onPress={() => onSelectTab?.(label)}
+                  className={
+                    label === activeTab
+                      ? "flex-1 min-h-12 justify-center rounded-full bg-foreground py-2"
+                      : "flex-1 min-h-12 justify-center rounded-full py-2"
+                  }
+                >
+                  <P
+                    maxFontSizeMultiplier={1.4}
+                    className={
+                      label === activeTab
+                        ? "text-background text-center font-urbanist-semibold"
+                        : "text-foreground text-center font-urbanist-medium"
+                    }
+                  >
+                    {label}
+                  </P>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <>
+            <RecipeButton hidden={pullSearch.phase !== "closed"} />
 
-        <Animated.View
-          testID={TEST_IDS.home.recipeSheet}
-          className="absolute left-0 right-0 overflow-hidden"
-          pointerEvents={isRecipeOpen ? "auto" : "none"}
-          style={[recipeGroupStyle]}
-        >
-          <GestureDetector gesture={panGesture}>
-            <View testID="recipe-sheet-drag-handle">
-              <View className="bg-muted/80 h-1 w-16 rounded-full self-center mb-2" />
+            <Animated.View
+              key="recipe-sheet-single"
+              testID={TEST_IDS.home.recipeSheet}
+              className="absolute left-0 right-0 overflow-hidden"
+              pointerEvents={isRecipeOpen ? "auto" : "none"}
+              accessibilityElementsHidden={!isRecipeOpen}
+              importantForAccessibility={isRecipeOpen ? "auto" : "no-hide-descendants"}
+              style={[recipeGroupStyle]}
+            >
+              <GestureDetector gesture={panGesture}>
+                <View testID="recipe-sheet-drag-handle">
+                  <View className="bg-muted/80 h-1 w-16 rounded-full self-center mb-2" />
+                  {recipesMounted && (
+                    <Suspense fallback={null}>
+                      <RecipeCategoryButtonGroup />
+                    </Suspense>
+                  )}
+                </View>
+              </GestureDetector>
               {recipesMounted && (
-                <Suspense fallback={null}>
-                  <RecipeCategoryButtonGroup />
+                <Suspense fallback={<View className="flex-1" />}>
+                  <RecipeLists active={isRecipeOpen} />
                 </Suspense>
               )}
-            </View>
-          </GestureDetector>
-          {recipesMounted && (
-            <Suspense fallback={<View className="flex-1" />}>
-              <RecipeLists active={isRecipeOpen} />
-            </Suspense>
-          )}
-        </Animated.View>
+            </Animated.View>
+          </>
+        )}
       </Animated.View>
       <SearchEntrance
         offset={pullSearch.searchOffset}
@@ -238,5 +450,11 @@ export default function PantryWrapper({
         )}
       </SearchEntrance>
     </View>
+  );
+
+  return (
+    <FoldableGeometryContext.Provider value={contentGeometry}>
+      {content}
+    </FoldableGeometryContext.Provider>
   );
 }

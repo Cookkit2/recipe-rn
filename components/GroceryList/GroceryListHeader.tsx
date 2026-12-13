@@ -6,6 +6,7 @@ import { Separator } from "~/components/ui/separator";
 import { useMealPlanCalendar } from "~/store/MealPlanCalendarContext";
 import { endOfWeek } from "~/utils/meal-plan-calendar";
 import RecipeChip from "./RecipeChip";
+import { getGroceryRecipeLinks } from "~/utils/grocery-list";
 
 interface GroceryListHeaderProps {
   isSelectionMode?: boolean;
@@ -21,10 +22,7 @@ export default function GroceryListHeader({
   const { selectedWeek } = useMealPlanCalendar();
   const { data: mealPlanItems = [] } = useCalendarMealPlans(selectedWeek, endOfWeek(selectedWeek));
 
-  // Get unique recipes
-  const recipes = Array.from(
-    new Map(mealPlanItems.map((item) => [item.recipe?.id, item.recipe])).values()
-  );
+  const recipes = getGroceryRecipeLinks(mealPlanItems);
 
   const count = recipes.length;
 
@@ -44,14 +42,14 @@ export default function GroceryListHeader({
         className="mb-6 px-5"
         contentContainerStyle={{ gap: 12, paddingRight: 24 }}
       >
-        {recipes.map((recipe) => {
-          if (!recipe) return null;
+        {recipes.map(({ recipe, plannedServings }) => {
           const isSelected = selectedRecipeIds.has(recipe.id);
 
           return (
             <RecipeChip
               key={recipe.id}
               recipe={recipe}
+              plannedServings={plannedServings}
               isSelectionMode={isSelectionMode}
               isSelected={isSelected}
               onToggleRecipe={onToggleRecipe}

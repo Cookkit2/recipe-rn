@@ -1,84 +1,36 @@
-# Day-0 Subscription Funnel Instrumentation
+# Subscription funnel
 
-Instrumentation for measuring the install → trial → Day-0 cancel → paid → refund funnel so every later monetization experiment (paywall redesign, trial-length test, retention) has a measurable baseline. Implements [issue #718](https://github.com/Cookkit2/recipe-rn/issues/718).
+[Issue #718](https://github.com/Cookkit2/recipe-rn/issues/718) tracks the path from first launch through trial, paid conversion and refund. Billing is paused in Cookkit. This document describes the signals to validate in a billing-enabled sandbox build.
 
-This is **instrumentation only** — it emits measurable signals, it does not change conversion behavior or build a product-analytics backend.
+## Entry points
 
-## Event taxonomy
+| Source | Call site | Behavior when billing is enabled |
+| --- | --- | --- |
+| `camera_capture`, `camera_gallery` | `components/Camera/CameraActionRow.tsx` | After a first cook |
+| `recipe_start_cooking` | `hooks/useStartCooking.ts` | After a first cook |
+| `ingredient_confirmation` | `app/ingredient/(create)/confirmation.tsx` | Advisory unless the stricter treatment applies after a cook |
+| `profile_subscription_card` | `components/Profile/SubscriptionCard.tsx` | User requests a subscription |
 
-The closed set of funnel events lives in `lib/analytics/funnel-events.ts` (`FunnelEventType`). Every event carries the shared fields:
+Active subscribers skip the paywall. `paywall_presented` records the attempt before the native UI returns. A cancellation or skipped sheet produces `paywall_dismissed`. An error result produces `paywall_error`. For [pricing experiments](paywall-annual-default.md), use confirmed exposures as the denominator.
 
-| Field | Type | Source |
-|---|---|---|
-| `installId` | string (UUID) | `lib/install-anchor.ts` — anonymous, persisted on first launch |
-| `installAnchorTs` | number (ms) | install wall-clock time; the Day-0 cohort anchor |
-| `eventTs` | number (ms) | event wall-clock time |
-| `triggerSource` | string? | which gating surface fired the paywall (when applicable) |
+## What the events measure
 
-| `type` | When emitted | Where |
-|---|---|---|
-| `app_first_open` | Once, on the install that creates the anchor | `app/_layout.tsx` |
-| `session_start` | Every cold launch | `app/_layout.tsx` |
-| `paywall_presented` | `presentPaywallIfNeeded()` decides to show the paywall | `utils/subscription-utils.ts` |
-| `paywall_dismissed` | Paywall `CANCELLED` / `NOT_PRESENTED` | `presentPaywallIfNeeded()` PAYWALL_RESULT switch |
-| `paywall_error` | Paywall `ERROR` | `presentPaywallIfNeeded()` PAYWALL_RESULT switch |
-| `trial_started` | Paywall `PURCHASED` (intro/trial offering) | `presentPaywallIfNeeded()` PAYWALL_RESULT switch |
-| `paid_converted` | Paywall `RESTORED`, OR entitlement goes active | paywall switch + `customerInfoUpdateListener` |
-| `subscription_cancelled` | Pro entitlement goes inactive, OR `unsubscribeDetectedAt` newly set | `customerInfoUpdateListener` |
-| `day0_trial_cancelled` | A cancel within 24h of `installAnchorTs` | `customerInfoUpdateListener` (heuristic — see Caveats) |
-| `subscription_refunded` | A subscription's `refundedAt` newly appears | `customerInfoUpdateListener` |
-| `entitlement_changed` | Pro entitlement newly active | `customerInfoUpdateListener` |
+| Event | Meaning |
+| --- | --- |
+| `app_first_open`, `session_start` | Creation of the install anchor and subsequent session tracking |
+| `purchase_completed`, `purchase_restored` | The native sheet reported a purchase or restore. Neither outcome alone identifies a new trial or paid conversion. |
+| `trial_started` | A new trial activation observed after the customer baseline |
+| `paid_converted` | A new paid activation or a trial changing to paid |
+| `subscription_cancelled` | A new unsubscribe time or a lapse without a previous cancellation or new refund. A lapse is an estimate of cancellation. |
+| `day0_trial_cancelled` | An observed trial cancellation within 24 hours of the install anchor |
+| `subscription_refunded` | A newly observed refund timestamp |
 
-### Trigger sources (the 5 real paywall call sites)
+The initial customer fetch and listener share a local snapshot. The first observation establishes a baseline, including on restore. Older or repeated observations are ignored. MMKV keys use a SHA-256 digest of the install ID, original RevenueCat ID and signed-in account when present. The snapshot holds subscription state and timestamps. Raw receipts and account IDs are excluded from the snapshot.
 
-| `triggerSource` | File | Gating |
-|---|---|---|
-| `camera_capture` | `components/Camera/CameraActionRow.tsx` (takePicture) | gated behind `RECIPE_COOKED_KEY` (one free cook) |
-| `camera_gallery` | `components/Camera/CameraActionRow.tsx` (pickFromGallery) | gated behind `RECIPE_COOKED_KEY` |
-| `recipe_start_cooking` | `components/Recipe/Details/BottomActionBar.tsx` (Cook button) | gated behind `RECIPE_COOKED_KEY` |
-| `ingredient_confirmation` | `app/ingredient/(create)/confirmation.tsx` (save ingredients) | unconditional |
-| `profile_subscription_card` | `components/Profile/SubscriptionCard.tsx` (Subscribe button) | unconditional |
+While a native sheet is open, a matching product can receive provisional attribution. Only a successful new purchase replaces saved attribution. This separate record includes the offering's product IDs, experiment, variant, offering ID and start time. Lookup expires after 90 days. A restore or cancellation leaves prior attribution intact. Analytics failures must never delay access.
 
-> **Freemium-gate note:** the camera and recipe-cook paywalls only fire once the user has cooked once (`RECIPE_COOKED_KEY`). Until then `paywall_presented` counts for `camera_capture` / `camera_gallery` / `recipe_start_cooking` will be 0 — this is expected, not a bug. `ingredient_confirmation` and `profile_subscription_card` are unconditional.
+## Interpreting the data
 
-## Install-anchor scheme (Day-0 cohort key)
+Sentry breadcrumbs provide diagnostic context. Paid conversions and refunds use messages with session deduplication. RevenueCat subscriber attributes hold experiment variants and recent event timestamps. Neither destination provides a complete client event history. Compare transitions with RevenueCat and store records before reporting outcomes. Reinstalls, missing baselines and delayed customer updates can all affect counts.
 
-`lib/install-anchor.ts` lazily materializes an anonymous `installId` (UUID via `expo-crypto`) and `installAnchorTs` (`Date.now()`) on first launch, persisting both to the existing synchronous storage facade (`storage` from `~/data`, wrapping MMKV) under `analytics:install_id` / `analytics:install_anchor_ts`. Subsequent reads — including across cold restarts — return the persisted values untouched.
-
-Day-0 is defined as **within 24h of `installAnchorTs`** (`DAY0_WINDOW_MS`). This is what classifies `day0_trial_cancelled` and what every cohort metric (Day-0 cancel %, trial-to-paid) is computed against.
-
-## Where each metric is read
-
-| Metric | Source |
-|---|---|
-| Day-0 trial cancel % | `day0_trial_cancelled` count / `trial_started` count, sliced by cohort = `installAnchorTs` day. Read in **Sentry** (sliced by `triggerSource`) and cross-checked against the RevenueCat cancellation report. |
-| Trial → paid conversion | `paid_converted` / `trial_started`, sliced by cohort. RevenueCat's built-in **Conversion** chart reads `paid_converted` natively via the `funnel_paid_converted_ts` customer attribute. |
-| Refund rate | `subscription_refunded` / `paid_converted`. RevenueCat's **Refunds** report is the source of truth; the Sentry event lets us slice refunds by the trigger surface that started the trial. |
-| RLTV (retention/lifetime value) | Read from the **RevenueCat dashboard** (Revenue / Retention charts), keyed on the same `installId`. Sentry carries the funnel signals; RC carries the revenue math. |
-
-### Sentry + RevenueCat fan-out
-
-`emitFunnelEvent()` forwards every event to **both** sinks in parallel:
-
-- **Sentry** — non-terminal events as breadcrumbs (cheap, sampled), terminal events (`paid_converted`, `subscription_refunded`) as `captureMessage` with the `funnel` tag and level `info`. This is what lets us slice by `triggerSource` (which gating surface drives trials vs cancels), which RevenueCat cannot do.
-- **RevenueCat** — `Purchases.setAttributes({ funnel_<type>_ts, funnel_last_event, funnel_last_event_ts })` so the RC dashboard's native conversion/retention/refund charts read the same funnel as the app.
-
-Both sinks are wrapped in try/catch (the RC path is fire-and-forget with a `.catch()` swallow) so analytics can **never** break a purchase path. Events carry only the anonymous `installId` (no email / user id) and respect the existing `EXPO_PUBLIC_SENTRY_SEND_PII` gate.
-
-## Caveats
-
-- **Diffing `CustomerInfo` is heuristic.** Cancel/refund detection relies on `unsubscribeDetectedAt` / `refundedAt` / entitlement-active transitions. Billing-retry grace periods may misclassify. Treat Day-0-cancel % as approximate until validated against the RevenueCat cancellation report.
-- **`paid_converted` / `subscription_refunded` are deduped** per install (terminal events fire once). The `customerInfoUpdateListener` fires repeatedly; without dedup, repeat callbacks would double-count conversions.
-
-## Testing
-
-`lib/analytics/__tests__/funnel-events.test.ts` (pure helpers + fan-out + safety) and `lib/__tests__/install-anchor.test.ts` (idempotent materialization / persistence) cover:
-- Day-0 classification at 2h vs 26h vs the exact 24h boundary
-- Each `PAYWALL_RESULT` → exactly one funnel event
-- `triggerSource` propagation
-- `diffCustomerInfo` transitions (activation, cancel, unsubscribe-detected, refund, no-op, null-safe)
-- `emit()` is idempotent for terminal events
-- `emit()` throws nothing when `Sentry.addBreadcrumb` / `Purchases.setAttributes` are stubbed to throw
-- fan-out to both sinks in a single call
-
-`bun run typecheck` and `bun run test -- lib/analytics lib/__tests__/install-anchor utils/__tests__/subscription-utils` must stay green.
+Run `bun run test -- --runInBand lib/analytics lib/experiments utils/__tests__/subscription-utils.test.ts` for the local checks. Verify real offerings and entitlement changes separately in the sandbox.

@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { onRecipeCatalogChanged } from "~/data/recipe-catalog-events";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { watchNativeConnectivity } from "~/lib/native-connectivity";
 
 // Create a client with optimized defaults for mobile
 const queryClient = new QueryClient({
@@ -46,6 +47,7 @@ interface QueryProviderProps {
 }
 
 export function QueryProvider({ children }: QueryProviderProps) {
+  useEffect(watchNativeConnectivity, []);
   useEffect(
     () =>
       onRecipeCatalogChanged(() => {

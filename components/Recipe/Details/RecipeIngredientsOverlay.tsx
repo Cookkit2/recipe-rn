@@ -184,7 +184,7 @@ export default function RecipeIngredientsOverlay({
   const content = (
     <View
       key={id}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { zIndex: expanded ? 2 : 0 }]}
       pointerEvents={expanded ? "box-none" : "none"}
       testID="recipe-ingredients-layer"
       accessibilityViewIsModal={expanded}

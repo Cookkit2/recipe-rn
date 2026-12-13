@@ -23,18 +23,19 @@ export default function ImagePointPickerOverlay({
   onConfirm,
   onCancel,
 }: ImagePointPickerOverlayProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
 
-  // Image displayed in 3:4 aspect, same as camera view
-  const imageDisplayHeight = (width * 4) / 3;
+  // Image displayed in 3:4 aspect, constrained so action buttons stay on-screen when unfolded
+  const imageDisplayHeight = Math.min((width * 4) / 3, Math.round(height * 0.62));
+  const imageDisplayWidth = Math.min(width, Math.round((imageDisplayHeight * 3) / 4));
 
   // Default point at center of displayed image
   const [selectedPoint, setSelectedPoint] = useState<{
     x: number;
     y: number;
   }>({
-    x: width / 2,
+    x: imageDisplayWidth / 2,
     y: imageDisplayHeight / 2,
   });
 
@@ -49,14 +50,20 @@ export default function ImagePointPickerOverlay({
 
   const handleConfirm = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    onConfirm(selectedPoint);
+    // Scale point back to expected preview width space if constrained
+    const scaleX = width / Math.max(1, imageDisplayWidth);
+    const scaleY = (width * 4) / 3 / Math.max(1, imageDisplayHeight);
+    onConfirm({
+      x: selectedPoint.x * scaleX,
+      y: selectedPoint.y * scaleY,
+    });
   };
 
   const handleCancel = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setHasSelected(false);
     setSelectedPoint({
-      x: width / 2,
+      x: imageDisplayWidth / 2,
       y: imageDisplayHeight / 2,
     });
     onCancel();
@@ -81,10 +88,13 @@ export default function ImagePointPickerOverlay({
         </View>
 
         {/* Image with touch handler */}
-        <View className="relative bg-black" style={{ width, height: imageDisplayHeight }}>
+        <View
+          className="relative bg-black self-center"
+          style={{ width: imageDisplayWidth, height: imageDisplayHeight }}
+        >
           <Image
             source={{ uri: imageUri }}
-            style={{ width, height: imageDisplayHeight }}
+            style={{ width: imageDisplayWidth, height: imageDisplayHeight }}
             contentFit="contain"
           />
 

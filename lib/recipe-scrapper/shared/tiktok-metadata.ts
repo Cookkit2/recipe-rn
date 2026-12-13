@@ -1,6 +1,20 @@
 import { isAllowedVideoMediaUrl, normalizeVideoPostUrl } from "./video-source";
 
+/** Derived only from the HTTPS response or its selected video, never generated content. */
+export interface ResolvedTikTokPost {
+  id: string;
+  url?: string;
+}
+
+export function canonicalTikTokPost(value: string): ResolvedTikTokPost | undefined {
+  const url = normalizeVideoPostUrl(value);
+  if (!url) return;
+  const id = new URL(url).pathname.match(/^\/@[\w.-]+\/video\/(\d{5,25})\/?$/)?.[1];
+  if (id) return { id, url };
+}
+
 interface TikTokMetadata {
+  post: ResolvedTikTokPost;
   title: string;
   caption: string;
   image?: string;
@@ -24,6 +38,7 @@ export function extractTikTokMetadata(html: string, sourceUrl: string): TikTokMe
         const item = detail?.itemInfo?.itemStruct;
         if (
           !item ||
+          (typeof item.id !== "string" && !Number.isSafeInteger(item.id)) ||
           !/^\d{5,25}$/.test(String(item.id)) ||
           (expectedId && String(item.id) !== expectedId)
         )
@@ -53,7 +68,14 @@ export function extractTikTokMetadata(html: string, sourceUrl: string): TikTokMe
           typeof value === "string" ? [value] : Array.isArray(value?.urlList) ? value.urlList : []
         );
         const image = covers.find(isAllowedVideoMediaUrl);
+        const author = item.author?.uniqueId;
+        const id = String(item.id);
+        const url =
+          typeof author === "string" && /^[\w.-]{1,64}$/.test(author)
+            ? `https://www.tiktok.com/@${author}/video/${id}`
+            : undefined;
         return {
+          post: { id, url },
           ...(image ? { image } : {}),
           title:
             typeof detail.shareMeta?.title === "string"

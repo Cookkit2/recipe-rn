@@ -103,9 +103,15 @@ async function getMemberCount(householdId: string): Promise<number> {
   return count ?? 0;
 }
 
-async function removeMember(userId: string): Promise<void> {
-  if (!guardSupabase()) return;
-  const { error } = await supabase!.from("household_members").delete().eq("user_id", userId);
+async function removeMember(userId: string, householdId: string): Promise<void> {
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
+  const { error } = await supabase!
+    .from("household_members")
+    .delete()
+    .eq("user_id", userId)
+    .eq("household_id", householdId)
+    .select("id")
+    .single();
   handleError(error);
 }
 
@@ -149,29 +155,40 @@ async function regenerateInviteCode(
 }
 
 async function getMembershipForUser(userId: string): Promise<Tables<"household_members"> | null> {
-  if (!guardSupabase()) return null;
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
   const { data, error } = await supabase!
     .from("household_members")
     .select("*")
     .eq("user_id", userId)
-    .single();
-  if (handleNullableError(error)) return null;
+    .maybeSingle();
+  handleError(error);
   return data;
 }
 
 async function getSharedStock(householdId: string, since?: string): Promise<Tables<"stock">[]> {
-  if (!guardSupabase()) return [];
-  let query = supabase!.from("stock").select("*").eq("household_id", householdId);
-  if (since) {
-    query = query.gt("updated_at", since);
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
+  // Historical removals can exceed a single PostgREST page. Page by stable ID
+  // so they cannot crowd recent purchases out of a successful sync.
+  const pageSize = 500;
+  const items: Tables<"stock">[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    let query = supabase!.from("stock").select("*").eq("household_id", householdId);
+    // An offline removal may arrive after another member synced past its edit time.
+    if (since) query = query.or(`updated_at.gt.${since},quantity.eq.0`);
+    if (cursor) query = query.gt("id", cursor);
+    const { data, error } = await query.order("id").limit(pageSize);
+    handleError(error);
+    if (!data?.length) return items;
+    items.push(...data);
+    if (data.length < pageSize) return items;
+    cursor = data[data.length - 1]!.id;
   }
-  const { data, error } = await query;
-  handleError(error);
-  return data || [];
 }
 
 async function upsertSharedStock(items: SharedStockWrite[]): Promise<void> {
-  if (!guardSupabase() || items.length === 0) return;
+  if (!items.length) return;
+  if (!guardSupabase()) throw new Error("Household service unavailable.");
   const included: SharedStockWrite[] = [];
   const omitted: SharedStockWrite[] = [];
   for (const item of items) {
@@ -186,6 +203,25 @@ async function upsertSharedStock(items: SharedStockWrite[]): Promise<void> {
     const { error } = await supabase!.from("stock").upsert(rows);
     handleError(error);
   }
+}
+
+async function restoreSharedStock(
+  { householdId, stockId, winner }: { householdId: string; stockId: string; winner: string },
+  values: Partial<
+    Pick<Tables<"stock">, "name" | "quantity" | "unit" | "expiry_date" | "base_ingredient_id">
+  > & { updated_at: string }
+) {
+  if (!supabase) throw new Error("Household service unavailable.");
+  const { data, error } = await supabase
+    .from("stock")
+    .update(values)
+    .eq("household_id", householdId)
+    .eq("id", stockId)
+    .eq("updated_at", winner)
+    .select("*")
+    .maybeSingle();
+  handleError(error);
+  return data;
 }
 
 async function clearHouseholdOnStock(householdId: string, userId: string): Promise<void> {
@@ -212,5 +248,6 @@ export const householdApi = {
   getMembershipForUser,
   getSharedStock,
   upsertSharedStock,
+  restoreSharedStock,
   clearHouseholdOnStock,
 };

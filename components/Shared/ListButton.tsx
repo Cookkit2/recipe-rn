@@ -32,7 +32,7 @@ export default function ListButton({
       accessibilityHint={external ? `Opens ${title} in a browser` : `Navigates to ${title}`}
     >
       {icon && <Icon className="text-foreground" size={24} strokeWidth={2} />}
-      <P className="text-lg font-urbanist-semibold">{title}</P>
+      <P className="shrink text-lg font-urbanist-semibold">{title}</P>
       <View className="flex-1" />
       {external && <ArrowUpRightIcon className="text-foreground" size={18} strokeWidth={1.618} />}
     </Button>

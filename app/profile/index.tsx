@@ -1,5 +1,7 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import { useRouter } from "expo-router";
 import {
+  UsersIcon,
   BellIcon,
   BookOpenIcon,
   ChartBarIcon,
@@ -24,6 +26,7 @@ import { toast } from "sonner-native";
 import * as WebBrowser from "expo-web-browser";
 import SubscriptionCard from "~/components/Profile/SubscriptionCard";
 import ActionButtonRow from "~/components/Profile/ActionButtonRow";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const appName = Constants.expoConfig?.name ?? "Cookkit";
 const appVersion = Constants.expoConfig?.version ?? "unknown";
@@ -114,47 +117,49 @@ const handleOpenRating = async () => {
 };
 
 export default function ProfileScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const router = useRouter();
+  const { isDualPane, hingeGutter } = useFoldableLayout();
 
-  return (
-    <ScrollView
-      testID={TEST_IDS.profile.screen}
-      contentInsetAdjustmentBehavior="automatic"
-      className="flex-1 bg-background"
-      showsVerticalScrollIndicator={false}
-    >
-      <ActionButtonRow />
+  const generalSection = (
+    <View className="mt-8">
+      <P className="text-foreground/60 font-urbanist-semibold px-6 mb-2">General</P>
+      <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">
+        <CardContent className="flex p-0 py-2">
+          <ListButton
+            title="Leftovers"
+            icon={CookingPotIcon}
+            onPress={() => router.push("/leftovers")}
+          />
+          <ListButton
+            title="My Recipes"
+            icon={BookOpenIcon}
+            onPress={() => router.push("/profile/my-recipes")}
+          />
+          <ListButton
+            title="Preferences"
+            icon={SettingsIcon}
+            onPress={() => router.push("/profile/preferences")}
+          />
+          <ListButton title="Contact Us" icon={MailIcon} onPress={handleContactUs} />
+        </CardContent>
+      </View>
+    </View>
+  );
 
-      {/* <AchievementsCard /> */}
-
-      <SubscriptionCard />
-
-      <View className="mt-12">
-        <P
-          className="text-foreground/60 font-urbanist-semibold 
-        px-6 mb-2"
-        >
-          General
-        </P>
+  const aboutAndTermsSection = (
+    <>
+      <View className="mt-8">
+        <P className="text-muted-foreground font-urbanist-semibold px-6 mb-2">Activity</P>
         <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">
           <CardContent className="flex p-0 py-2">
             <ListButton
-              title="Leftovers"
-              icon={CookingPotIcon}
-              onPress={() => router.push("/leftovers")}
+              title="Household"
+              icon={UsersIcon}
+              onPress={() => router.push("/profile/household")}
             />
             <ListButton
-              title="My Recipes"
-              icon={BookOpenIcon}
-              onPress={() => router.push("/profile/my-recipes")}
-            />
-            <ListButton
-              title="Preferences"
-              icon={SettingsIcon}
-              onPress={() => router.push("/profile/preferences")}
-            />
-            {/* <ListButton
-              title="Analytics"
+              title="Cooking insights"
               icon={ChartBarIcon}
               onPress={() => router.push("/profile/analytics")}
             />
@@ -162,18 +167,16 @@ export default function ProfileScreen() {
               title="Achievements"
               icon={TrophyIcon}
               onPress={() => router.push("/profile/achievements")}
-            /> */}
-            {/* <ListButton
-              title="Notification"
+            />
+            <ListButton
+              title="Notifications"
               icon={BellIcon}
               onPress={() => router.push("/profile/notification")}
-            /> */}
-            <ListButton title="Contact Us" icon={MailIcon} onPress={handleContactUs} />
+            />
           </CardContent>
         </View>
       </View>
-
-      <View className="mt-12">
+      <View className="mt-8">
         <P className="text-foreground/60 font-urbanist-semibold px-6 mb-2">About</P>
         <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">
           <CardContent className="flex p-0 py-2">
@@ -193,7 +196,7 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <View className="mt-12">
+      <View className="mt-8">
         <P className="text-foreground/60 font-urbanist-semibold px-6 mb-2">Terms & Privacy</P>
         <View className="mx-6 rounded-2xl bg-muted/50 overflow-hidden border-continuous">
           <CardContent className="flex p-0 py-2">
@@ -218,8 +221,37 @@ export default function ProfileScreen() {
           </CardContent>
         </View>
       </View>
+    </>
+  );
 
-      <View className="mt-24"></View>
+  return (
+    <ScrollView
+      style={horizontalInsets}
+      testID={TEST_IDS.profile.screen}
+      contentInsetAdjustmentBehavior="automatic"
+      className="flex-1 bg-background"
+      showsVerticalScrollIndicator={false}
+    >
+      <ActionButtonRow />
+
+      {/* <AchievementsCard /> */}
+
+      <SubscriptionCard />
+
+      {isDualPane ? (
+        <View className="flex-row items-start">
+          <View className="flex-1">{generalSection}</View>
+          <View style={{ width: hingeGutter }} />
+          <View className="flex-1">{aboutAndTermsSection}</View>
+        </View>
+      ) : (
+        <>
+          {generalSection}
+          {aboutAndTermsSection}
+        </>
+      )}
+
+      <View className="mt-24" />
     </ScrollView>
   );
 }

@@ -2,6 +2,7 @@ import { act, render, waitFor } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import Coordinator from "../LeftoverReminderCoordinator";
 import { useLeftovers } from "~/hooks/queries/useLeftovers";
+import { syncKitchenReminders } from "../kitchen-reminders";
 import { syncLeftoverReminder } from "../leftover-reminders";
 
 let mockStart: () => void;
@@ -18,6 +19,7 @@ jest.mock("~/lib/schedule-after-render", () => ({
   },
 }));
 jest.mock("~/hooks/queries/useLeftovers", () => ({ useLeftovers: jest.fn() }));
+jest.mock("../kitchen-reminders", () => ({ syncKitchenReminders: jest.fn() }));
 jest.mock("../leftover-reminders", () => ({ syncLeftoverReminder: jest.fn() }));
 jest.mock("../NotificationProvider", () => ({
   useNotificationContext: () => ({ isInitialized: true }),
@@ -47,6 +49,7 @@ it("starts leftover queries and reconciliation only after deferred startup", asy
     await waitFor(() => expect(syncLeftoverReminder).toHaveBeenCalledWith(reminder));
     await act(async () => onState?.("active"));
     expect(mockRefetch).toHaveBeenCalledTimes(1);
+    expect(syncKitchenReminders).toHaveBeenCalledTimes(2);
     await screen.unmount();
     expect(mockCancel).toHaveBeenCalled();
     expect(remove).toHaveBeenCalled();

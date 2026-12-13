@@ -11,6 +11,10 @@ import { notificationSettingsService } from "~/utils/notification-settings";
 const NOTIFICATION_THREADS: Record<string, string> = {
   cooking_timer: "cookkit.cooking",
   ingredient_expiry: "cookkit.expiry",
+  plan_week: "cookkit.planning",
+  return_to_pantry: "cookkit.planning",
+  cook_again: "cookkit.achievements",
+  challenge_deadline: "cookkit.achievements",
   leftover_reminder: "cookkit.leftovers",
   achievement_unlocked: "cookkit.achievements",
   challenge_completed: "cookkit.achievements",
@@ -68,11 +72,21 @@ export async function scheduleNotification(options: ScheduleNotificationOptions)
   let triggerInput: Notifications.NotificationTriggerInput;
 
   if ("seconds" in trigger) {
-    triggerInput = {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: trigger.seconds,
-      repeats: trigger.repeats ?? false,
-    };
+    if (
+      !Number.isFinite(trigger.seconds) ||
+      trigger.seconds < 0 ||
+      (trigger.repeats && trigger.seconds === 0)
+    ) {
+      throw new RangeError("Invalid notification interval");
+    }
+    triggerInput =
+      trigger.seconds === 0
+        ? null
+        : {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: trigger.seconds,
+            repeats: trigger.repeats ?? false,
+          };
   } else if ("date" in trigger) {
     triggerInput = {
       type: Notifications.SchedulableTriggerInputTypes.DATE,

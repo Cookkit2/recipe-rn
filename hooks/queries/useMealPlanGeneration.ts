@@ -8,10 +8,9 @@
 // pure planner to assign them to a week's slots with a no-repeat constraint,
 // and writes the resulting rows via MealPlanRepository.batchUpsert.
 //
-// MVP boundary (spike #739 v1a): base recipes ONLY. The tailored-recipe Nebius
-// layer is intentionally NOT invoked per slot — see PR deferredFollowups.
-// =============================================================================
-
+import { onlineManager } from "@tanstack/react-query";
+import { homeMilestone } from "~/lib/analytics/home-metrics";
+import { pantryApi } from "~/data/api/pantryApi";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { recipeApi } from "~/data/api/recipeApi";
 import { MealPlanRepository } from "~/data/db/repositories/MealPlanRepository";
@@ -44,11 +43,15 @@ export interface GenerateWeekPlanInput {
    * are not scored.
    */
   macroTarget?: MacroTarget;
+  tailor?: boolean;
+  onProgress?: (completed: number, total: number) => void;
 }
 
 /** Output of a successful generation. */
 export interface GenerateWeekPlanResult {
   meals: PlannedMeal[];
+  tailored: number;
+  fallback: number;
   /**
    * Projected macros summed across the whole plan (#746). The UI compares this
    * against `macroTarget * days` to show projected-vs-target.
@@ -72,7 +75,7 @@ function mealPlanRepository(): MealPlanRepository {
  * (WatermelonDB batch — operation arrays passed directly, per CLAUDE.md gotcha)
  * so all 14 rows commit atomically.
  */
-async function persistPlan(meals: PlannedMeal[]): Promise<void> {
+async function persistPlan(meals: PlannedMeal[], start: Date, end: Date): Promise<void> {
   if (meals.length === 0) return;
 
   const creates = meals.map((meal) => ({
@@ -82,7 +85,7 @@ async function persistPlan(meals: PlannedMeal[]): Promise<void> {
     mealSlot: meal.mealSlot,
   }));
 
-  await mealPlanRepository().batchUpsert(creates, []);
+  await mealPlanRepository().batchUpsert(creates, [], { start, end });
 }
 
 /**
@@ -98,6 +101,8 @@ export function useMealPlanGeneration() {
   const queryClient = useQueryClient();
 
   return useMutation<GenerateWeekPlanResult, Error, GenerateWeekPlanInput>({
+    networkMode: "always",
+    retry: false,
     mutationFn: async (input) => {
       const {
         weekStart = new Date(),
@@ -120,6 +125,9 @@ export function useMealPlanGeneration() {
         filterStrategy,
       });
 
+      const end = new Date(weekStart);
+      end.setDate(end.getDate() + days - 1);
+      const occupied = await mealPlanRepository().getByDateRange(weekStart, end);
       const candidates = recommendation.recipes.map((r) => r.recipe);
 
       if (candidates.length === 0) {
@@ -133,6 +141,8 @@ export function useMealPlanGeneration() {
       // supplied (#746), the planner greedily biases per-day picks toward it.
       const plannerOptions: GenerateWeekPlanOptions = {
         candidates,
+        occupied,
+        coverage: new Map(recommendation.recipes.map((r) => [r.recipe.id, r.completionPercentage])),
         weekStart,
         days,
         mealSlots,
@@ -147,17 +157,39 @@ export function useMealPlanGeneration() {
       const { meals, projectedMacros } = assignMealsToSlots(plannerOptions);
 
       if (meals.length === 0) {
-        throw new Error("Could not build a plan from the available recipes.");
+        throw new Error("No open slots or unused recipes for this week.");
       }
 
-      // 3) Persist atomically.
-      await persistPlan(meals);
-
+      // Keep projections based on the original recipes. AI substitutions have
+      // no verified nutrition data. Never auto-send a week of requests.
+      let tailored = 0;
+      const pending = input.tailor ? meals.filter((meal) => meal.completionPercentage < 100) : [];
+      if (pending.length && onlineManager.isOnline()) {
+        const pantry = await pantryApi.fetchAllPantryItems();
+        let failures = 0;
+        for (const [index, meal] of pending.entries()) {
+          if (!pantry.length || failures >= 2 || !onlineManager.isOnline()) break;
+          input.onProgress?.(index, pending.length);
+          try {
+            const base = await recipeApi.getRecipeById(meal.recipeId);
+            if (!base) continue;
+            const adapted = await recipeApi.generateTailoredRecipe(base, pantry);
+            meal.recipeId = adapted.id;
+            meal.recipeServings = adapted.servings || meal.recipeServings;
+            tailored++;
+            failures = 0;
+          } catch {
+            // A transient provider failure must not discard a usable local plan.
+            failures++;
+          }
+        }
+      }
+      await persistPlan(meals, weekStart, end);
       log.info(`Generated ${meals.length}-meal week plan`);
-
-      return { meals, projectedMacros };
+      return { meals, projectedMacros, tailored, fallback: pending.length - tailored };
     },
     onSuccess: (data) => {
+      homeMilestone("plan_added");
       // Invalidate everything the calendar + grocery list + badges read from.
       // The grocery list (useGroceryList) derives from the meal-plan query and
       // auto-dedups against pantry — no separate grocery logic here.

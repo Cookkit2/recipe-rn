@@ -1,5 +1,6 @@
 jest.mock("expo/config-plugins", () => ({
   withXcodeProject: jest.fn((config) => config),
+  withMainActivity: jest.fn((config) => config),
 }));
 jest.mock("expo-sharing/app.plugin", () => ({ default: jest.fn((config) => config) }));
 const withSharing = require("expo-sharing/app.plugin").default;
@@ -13,4 +14,8 @@ it("forwards incoming-sharing configuration to the SDK 58 plugin", () => {
   };
   expect(plugin(config, options)).toBe(config);
   expect(withSharing).toHaveBeenCalledWith(config, options);
+  expect(require("expo/config-plugins").withMainActivity).toHaveBeenCalledWith(
+    config,
+    expect.any(Function)
+  );
 });

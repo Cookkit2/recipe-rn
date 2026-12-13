@@ -9,12 +9,21 @@ const getRecipeRecommendations = jest.fn();
 jest.mock("~/data/api/recipeApi", () => ({
   recipeApi: {
     getRecipeRecommendations,
+    getRecipeById: (id: string) => Promise.resolve(makeRecipe(id)),
+    generateTailoredRecipe: (...args: unknown[]) => mockTailor(...args),
   },
 }));
 
+const mockTailor = jest.fn();
+const mockOccupied = jest.fn().mockResolvedValue([]);
+jest.mock("~/data/api/pantryApi", () => ({
+  pantryApi: { fetchAllPantryItems: async () => [{ name: "Tomato" }] },
+}));
 const batchUpsert = jest.fn().mockResolvedValue([]);
 jest.mock("~/data/db/repositories/MealPlanRepository", () => ({
-  MealPlanRepository: jest.fn().mockImplementation(() => ({ batchUpsert })),
+  MealPlanRepository: jest
+    .fn()
+    .mockImplementation(() => ({ batchUpsert, getByDateRange: mockOccupied })),
 }));
 
 // DietaryFilter (composed via createPlannerFilter) reads diet/allergen prefs
@@ -177,4 +186,35 @@ describe("useMealPlanGeneration", () => {
     expect(joined).toContain("mealPlan"); // items / count / dateRange
     expect(joined).toContain("grocery_attributes");
   });
+});
+
+it("preserves occupied slots and uses stored tailored IDs with local fallback", async () => {
+  const day = new Date(2026, 11, 14);
+  mockOccupied.mockResolvedValueOnce([
+    { recipeId: "a", mealSlot: "lunch", date: day, servings: 2 },
+  ]);
+  getRecipeRecommendations.mockResolvedValue({
+    recipes: ["a", "b", "c", "d"].map((id) => ({
+      recipe: makeRecipe(id),
+      completionPercentage: id === "d" ? 100 : 40,
+    })),
+  });
+  mockTailor
+    .mockResolvedValueOnce(makeRecipe("tailored-b"))
+    .mockRejectedValueOnce(new Error("timeout"));
+  const client = new QueryClient({ defaultOptions: { mutations: { gcTime: Infinity } } });
+  const { result } = await renderHook(() => useMealPlanGeneration(), { wrapper: wrapper(client) });
+  const generated = await result.current.mutateAsync({ weekStart: day, days: 2, tailor: true });
+  expect(generated.meals.map((m) => [m.recipeId, m.mealSlot])).toEqual([
+    ["tailored-b", "dinner"],
+    ["c", "lunch"],
+    ["d", "dinner"],
+  ]);
+  expect(generated).toMatchObject({ tailored: 1, fallback: 1 });
+  expect(mockTailor).toHaveBeenCalledTimes(2);
+  expect(batchUpsert).toHaveBeenLastCalledWith(
+    expect.arrayContaining([expect.objectContaining({ recipeId: "tailored-b" })]),
+    [],
+    expect.objectContaining({ start: day })
+  );
 });

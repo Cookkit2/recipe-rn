@@ -9,6 +9,11 @@ export interface NotificationSettings {
   leftoverReminders: boolean;
   achievements: boolean;
   challenges: boolean;
+  weeklyPlan?: boolean;
+  inactivity?: boolean;
+  cookingStreak?: boolean;
+  challengeDeadline?: boolean;
+  useSoon?: boolean;
 }
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -19,7 +24,7 @@ const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   challenges: true,
 };
 
-type NotificationChannel = "ingredientExpiry" | "achievements" | "challenges" | "leftoverReminders";
+type NotificationChannel = Exclude<keyof NotificationSettings, "enabled">;
 
 class NotificationSettingsService {
   getSettings(): NotificationSettings {
@@ -72,7 +77,7 @@ class NotificationSettingsService {
       return true;
     }
 
-    return s[channel];
+    return s[channel] === true;
   }
 
   /**
@@ -80,6 +85,10 @@ class NotificationSettingsService {
    * String literals are used here to avoid circular dependencies.
    */
   private mapTypeToChannel(type: string): NotificationChannel | null {
+    if (type === "plan_week") return "weeklyPlan";
+    if (type === "return_to_pantry") return "inactivity";
+    if (type === "cook_again") return "cookingStreak";
+    if (type === "challenge_deadline") return "challengeDeadline";
     if (type === "leftover_reminder") return "leftoverReminders";
     if (type === "ingredient_expiry") {
       return "ingredientExpiry";

@@ -21,6 +21,7 @@ import { useLeftoverActions } from "~/hooks/queries/useLeftovers";
 import { defaultLeftoverReminder } from "~/utils/leftovers";
 import type { Leftover } from "~/types/Leftover";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function LeftoverForm({
   item,
@@ -36,6 +37,7 @@ export default function LeftoverForm({
   const { bottom } = useSafeAreaInsets();
   const colors = useColors();
   const { height: windowHeight } = useWindowDimensions();
+  const { isShortViewport } = useFoldableLayout();
   const [sheetHeight, setSheetHeight] = useState(windowHeight);
   // Native page sheets measure from their own origin, while keyboard frames use the full window.
   const keyboardOffset = Math.max(0, windowHeight - sheetHeight);
@@ -97,123 +99,127 @@ export default function LeftoverForm({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 24 }}
           >
-            <View className="mt-24 mb-4 px-6">
-              <H1 className="font-bowlby-one pt-2">{item ? "Edit leftovers" : "Add leftovers"}</H1>
-              <P className="font-urbanist-regular text-muted-foreground">
-                Save a dish and choose when to be reminded.
-              </P>
-            </View>
+            <View className="w-full max-w-xl self-center">
+              <View className={isShortViewport ? "mt-10 mb-4 px-6" : "mt-24 mb-4 px-6"}>
+                <H1 className="font-bowlby-one pt-2">
+                  {item ? "Edit leftovers" : "Add leftovers"}
+                </H1>
+                <P className="font-urbanist-regular text-muted-foreground">
+                  Save a dish and choose when to be reminded.
+                </P>
+              </View>
 
-            <Card className="mx-6 mt-4 border-none shadow-none">
-              <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-                <H4 className="font-urbanist-bold">Food</H4>
-                <Input
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Food name"
-                  accessibilityLabel="Leftover food name"
-                  className="text-foreground text-left"
-                />
-                <P className="font-urbanist-semibold">Servings left</P>
-                <Input
-                  value={servings}
-                  onChangeText={setServings}
-                  keyboardType="decimal-pad"
-                  accessibilityLabel="Servings left"
-                  className="text-foreground"
-                />
-                <Button
-                  variant="ghost"
-                  className="flex-row justify-between px-0"
-                  accessibilityLabel="Prepared date"
-                  onPress={() => setPicker("cooked")}
-                >
-                  <P className="font-urbanist-semibold">Prepared</P>
-                  <P className="font-urbanist-regular text-muted-foreground">
-                    {cookedAt.toLocaleDateString()}
-                  </P>
-                </Button>
-              </CardContent>
-            </Card>
+              <Card className="mx-6 mt-4 border-none shadow-none">
+                <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+                  <H4 className="font-urbanist-bold">Food</H4>
+                  <Input
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Food name"
+                    accessibilityLabel="Leftover food name"
+                    className="text-foreground text-left"
+                  />
+                  <P className="font-urbanist-semibold">Servings left</P>
+                  <Input
+                    value={servings}
+                    onChangeText={setServings}
+                    keyboardType="decimal-pad"
+                    accessibilityLabel="Servings left"
+                    className="text-foreground"
+                  />
+                  <Button
+                    variant="ghost"
+                    className="flex-row justify-between px-0"
+                    accessibilityLabel="Prepared date"
+                    onPress={() => setPicker("cooked")}
+                  >
+                    <P className="font-urbanist-semibold">Prepared</P>
+                    <P className="font-urbanist-regular text-muted-foreground">
+                      {cookedAt.toLocaleDateString()}
+                    </P>
+                  </Button>
+                </CardContent>
+              </Card>
 
-            <Card className="mx-6 mt-4 border-none shadow-none">
-              <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
-                <H4 className="font-urbanist-bold">Reminder</H4>
-                <View className="flex-row justify-between items-center">
-                  <P className="font-urbanist-semibold">Remind me</P>
-                  <Switch
-                    accessibilityLabel="Leftover reminder"
-                    value={reminderEnabled}
-                    onValueChange={setReminderEnabled}
-                    trackColor={{ false: colors.muted, true: colors.foreground }}
-                    thumbColor={colors.background}
+              <Card className="mx-6 mt-4 border-none shadow-none">
+                <CardContent className="py-6 gap-3 bg-muted/50 rounded-3xl">
+                  <H4 className="font-urbanist-bold">Reminder</H4>
+                  <View className="flex-row justify-between items-center">
+                    <P className="font-urbanist-semibold">Remind me</P>
+                    <Switch
+                      accessibilityLabel="Leftover reminder"
+                      value={reminderEnabled}
+                      onValueChange={setReminderEnabled}
+                      trackColor={{ false: colors.muted, true: colors.foreground }}
+                      thumbColor={colors.background}
+                    />
+                  </View>
+                  {reminderEnabled && (
+                    <View className="flex-row gap-3">
+                      <Button
+                        variant="outline"
+                        className="flex-1 rounded-full"
+                        accessibilityLabel="Reminder date"
+                        onPress={() => setPicker("date")}
+                      >
+                        <P className="font-urbanist-semibold">{remindAt.toLocaleDateString()}</P>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="flex-1 rounded-full"
+                        accessibilityLabel="Reminder time"
+                        onPress={() => setPicker("time")}
+                      >
+                        <P className="font-urbanist-semibold">
+                          {remindAt.toLocaleTimeString(undefined, {
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </P>
+                      </Button>
+                    </View>
+                  )}
+                </CardContent>
+              </Card>
+              {picker && (
+                <View className="mx-6 mt-4">
+                  <DateTimePicker
+                    value={picker === "cooked" ? cookedAt : remindAt}
+                    maximumDate={picker === "cooked" ? new Date() : undefined}
+                    mode={picker === "time" ? "time" : "date"}
+                    onChange={(_, value) => {
+                      if (value) {
+                        if (picker === "cooked") {
+                          const date = new Date(value);
+                          date.setHours(0, 0, 0, 0);
+                          setCookedAt(date);
+                        } else if (picker === "date")
+                          setRemindAt(
+                            new Date(
+                              value.getFullYear(),
+                              value.getMonth(),
+                              value.getDate(),
+                              remindAt.getHours(),
+                              remindAt.getMinutes()
+                            )
+                          );
+                        else
+                          setRemindAt(
+                            new Date(
+                              remindAt.getFullYear(),
+                              remindAt.getMonth(),
+                              remindAt.getDate(),
+                              value.getHours(),
+                              value.getMinutes()
+                            )
+                          );
+                      }
+                      setPicker(null);
+                    }}
                   />
                 </View>
-                {reminderEnabled && (
-                  <View className="flex-row gap-3">
-                    <Button
-                      variant="outline"
-                      className="flex-1 rounded-full"
-                      accessibilityLabel="Reminder date"
-                      onPress={() => setPicker("date")}
-                    >
-                      <P className="font-urbanist-semibold">{remindAt.toLocaleDateString()}</P>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="flex-1 rounded-full"
-                      accessibilityLabel="Reminder time"
-                      onPress={() => setPicker("time")}
-                    >
-                      <P className="font-urbanist-semibold">
-                        {remindAt.toLocaleTimeString(undefined, {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </P>
-                    </Button>
-                  </View>
-                )}
-              </CardContent>
-            </Card>
-            {picker && (
-              <View className="mx-6 mt-4">
-                <DateTimePicker
-                  value={picker === "cooked" ? cookedAt : remindAt}
-                  maximumDate={picker === "cooked" ? new Date() : undefined}
-                  mode={picker === "time" ? "time" : "date"}
-                  onChange={(_, value) => {
-                    if (value) {
-                      if (picker === "cooked") {
-                        const date = new Date(value);
-                        date.setHours(0, 0, 0, 0);
-                        setCookedAt(date);
-                      } else if (picker === "date")
-                        setRemindAt(
-                          new Date(
-                            value.getFullYear(),
-                            value.getMonth(),
-                            value.getDate(),
-                            remindAt.getHours(),
-                            remindAt.getMinutes()
-                          )
-                        );
-                      else
-                        setRemindAt(
-                          new Date(
-                            remindAt.getFullYear(),
-                            remindAt.getMonth(),
-                            remindAt.getDate(),
-                            value.getHours(),
-                            value.getMinutes()
-                          )
-                        );
-                    }
-                    setPicker(null);
-                  }}
-                />
-              </View>
-            )}
+              )}
+            </View>
           </ScrollView>
           <View className="absolute right-6 top-6">
             <Button

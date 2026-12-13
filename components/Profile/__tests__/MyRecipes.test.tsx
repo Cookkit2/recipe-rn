@@ -34,6 +34,7 @@ jest.mock("expo-router", () => {
 jest.mock("expo-image", () => ({
   Image: (props: object) => require("react").createElement("View", props),
 }));
+jest.mock("expo-linear-gradient", () => ({ LinearGradient: require("react-native").View }));
 jest.mock("lucide-uniwind", () => ({
   BookOpenIcon: () => null,
   HistoryIcon: () => null,

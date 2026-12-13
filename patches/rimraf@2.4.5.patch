@@ -1,0 +1,12 @@
+diff --git a/rimraf.js b/rimraf.js
+--- a/rimraf.js
++++ b/rimraf.js
+@@ -63,7 +63,7 @@
+     if (!er)
+       return afterGlob(null, [p])
+ 
+-    glob(p, globOpts, afterGlob)
++    glob.glob(p, globOpts).then(function (files) { afterGlob(null, files) }, afterGlob)
+   })
+ 
+   function next (er) {

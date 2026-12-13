@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MealPlanCalendarProvider, useMealPlanCalendar } from "~/store/MealPlanCalendarContext";
 import { useRestoreGroceryItem } from "../useMealPlanQueries";
 import { localDateKey } from "~/utils/meal-plan-calendar";
+jest.mock("~/lib/analytics/home-metrics", () => ({ homeMilestone: jest.fn() }));
 const mockSetDeleted = jest.fn(
   async (_name: string, _deleted: boolean, _week: string) => undefined
 );

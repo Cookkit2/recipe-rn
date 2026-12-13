@@ -178,3 +178,105 @@ it("shows an existing catalog recipe in My Recipes when a received link reuses i
   expect((await fetchMyRecipes()).map((recipe) => recipe.id)).toEqual([original.id]);
   expect(await recipes.count()).toBe(1);
 });
+
+it.each([
+  ["https://www.youtube.com/watch?v=-Ksv82YLW-A&t=10s", "https://youtu.be/-Ksv82YLW-A"],
+  ["https://www.instagram.com/reel/abc99/?igsh=A", "https://instagram.com/reel/abc99/"],
+  ["https://vt.tiktok.com/ZSgxtD9C4/", "https://vt.tiktok.com/ZSgxtD9C4/?share=2"],
+  [
+    "https://www.tiktok.com/@chef/video/7300000000000000000",
+    "https://www.tiktok.com/@chef/video/7300000000000000000?_t=abc",
+  ],
+])(
+  "serializes concurrent imports from %s and fills a missing cover without replacing edits",
+  async (url, alias) => {
+    const { version, instructions, ...recipe } = snapshot;
+    const convert = (sourceUrl: string, imageUrl = "") =>
+      createRecipe({
+        ...recipe,
+        sourceUrl,
+        imageUrl,
+        steps: instructions,
+        type: RecipeType.CONVERTED,
+      });
+    const [first, other] = await Promise.all([convert(url), convert(alias)]);
+    expect(other.id).toBe(first.id);
+    await first.updateRecipe({ title: "Personal recipe", isFavorite: true });
+    const recovered = await convert(alias, "file:///good-cover.jpg");
+    expect(recovered.id).toBe(first.id);
+    expect(recovered.title).toBe("Personal recipe");
+    expect(recovered.isFavorite).toBe(true);
+    expect(recovered.imageUrl).toBe("file:///good-cover.jpg");
+    expect((await convert(url, "file:///other.jpg")).imageUrl).toBe("file:///good-cover.jpg");
+    expect(await recipes.count()).toBe(1);
+  }
+);
+it("upgrades a legacy short link and reuses the edited recipe across TikTok shares", async () => {
+  const { version, instructions, ...recipe } = snapshot;
+  const id = "7538296153562008840";
+  const url = "https://www.tiktok.com/@chef/video/" + id;
+  const short = "https://vt.tiktok.com/ZSgxtD9C4/";
+  const second = "https://vm.tiktok.com/AbCd1234/";
+  const convert = (
+    sourceUrl: string,
+    resolvedTikTokPost?: CreateRecipeData["resolvedTikTokPost"]
+  ) =>
+    createRecipe({
+      ...recipe,
+      sourceUrl,
+      resolvedTikTokPost,
+      imageUrl: "file:///new.jpg",
+      steps: instructions,
+      type: RecipeType.CONVERTED,
+    });
+  const original = await convert(short + "?private=1");
+  await original.updateRecipe({
+    title: "My own recipe",
+    imageUrl: "file:///mine.jpg",
+    isFavorite: true,
+  });
+  const shares = await Promise.all([
+    convert(short, { id, url }),
+    convert(second, { id }),
+    convert(url + "?share=abc"),
+    convert(second),
+    convert(short),
+  ]);
+  for (const saved of shares) {
+    expect(saved.id).toBe(original.id);
+    expect(saved.title).toBe("My own recipe");
+    expect(saved.imageUrl).toBe("file:///mine.jpg");
+    expect(saved.isFavorite).toBe(true);
+    expect(saved.sourceUrl).toBe(url);
+  }
+  expect(await recipes.count()).toBe(1);
+  expect(JSON.stringify([...mockShareStorage])).not.toContain("ZSgxtD9C4");
+  expect((await convert("https://vt.tiktok.com/AbCd1234/")).id).not.toBe(original.id);
+});
+
+it("matches a selected mobile post with no author when its public URL is shared later", async () => {
+  const { version, instructions, ...recipe } = snapshot;
+  const id = "7538296153562008840";
+  const data = { ...recipe, steps: instructions, type: RecipeType.CONVERTED };
+  const original = await createRecipe({
+    ...data,
+    sourceUrl: "https://www.tiktok.com/t/abc-1234/?private=1",
+    resolvedTikTokPost: { id },
+  });
+  const url = "https://www.tiktok.com/@chef/video/" + id;
+  expect((await createRecipe({ ...data, sourceUrl: url })).id).toBe(original.id);
+  expect(original.sourceUrl).toBe(url);
+  expect(await recipes.count()).toBe(1);
+});
+
+it("keeps distinct posts, local drafts and case-sensitive social IDs separate", async () => {
+  const { version, instructions, ...recipe } = snapshot;
+  for (const sourceUrl of [
+    "https://instagram.com/reel/abc/",
+    "https://instagram.com/reel/ABC/",
+    "",
+    "",
+  ])
+    await createRecipe({ ...recipe, sourceUrl, steps: instructions, type: RecipeType.CONVERTED });
+  expect(await recipes.count()).toBe(4);
+});

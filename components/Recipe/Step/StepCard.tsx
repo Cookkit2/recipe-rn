@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Pressable } from "react-native";
+import ScrollAwarePressable from "~/components/Shared/ScrollAwarePressable";
 import Animated, {
   useAnimatedStyle,
   interpolate,
@@ -18,13 +18,15 @@ import { useRecipeSteps } from "~/store/RecipeStepsContext";
 import StepContent from "./StepContent";
 import CongratulationsContent from "./CongratulationsContent";
 import { CURVES } from "~/constants/curves";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const StepCard: React.FC<{
   index: number;
   data: StepPageData;
   animationValue: SharedValue<number>;
 }> = ({ data, animationValue, index }) => {
-  const { stepPages } = useRecipeSteps();
+  const { stepPages, currentStep, goToNextStep, goToPreviousStep, recipe } = useRecipeSteps();
+  const { isShortViewport, isDualPane } = useFoldableLayout();
   const leftLength = stepPages.length - 1;
 
   // Falling animation values
@@ -123,8 +125,19 @@ const StepCard: React.FC<{
     }
   }
 
+  const cardPaddingClass = isShortViewport
+    ? "flex-1 px-5 py-6"
+    : isDualPane
+      ? "flex-1 px-6 py-8"
+      : "flex-1 px-8 py-16";
+
   return (
-    <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} className="flex-1 px-8 py-16">
+    <ScrollAwarePressable
+      accessible={false}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      className={cardPaddingClass}
+    >
       <Animated.View
         className="flex-1 bg-muted rounded-3xl border-continuous shadow-xl"
         style={[cardStyle]}
@@ -132,8 +145,28 @@ const StepCard: React.FC<{
         renderToHardwareTextureAndroid={true}
       >
         {content}
+        {data.type === "step" && index === currentStep && (
+          <>
+            {index > 0 && (
+              <ScrollAwarePressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous step"
+                style={{ position: "absolute", left: 0, top: "15%", bottom: "15%", width: 44 }}
+                onPress={goToPreviousStep}
+              />
+            )}
+            {index < leftLength && (
+              <ScrollAwarePressable
+                accessibilityRole="button"
+                accessibilityLabel="Next step"
+                style={{ position: "absolute", right: 0, top: "15%", bottom: "15%", width: 44 }}
+                onPress={() => goToNextStep(recipe.servings ?? 1)}
+              />
+            )}
+          </>
+        )}
       </Animated.View>
-    </Pressable>
+    </ScrollAwarePressable>
   );
 };
 

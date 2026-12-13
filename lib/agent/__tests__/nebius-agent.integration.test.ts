@@ -388,7 +388,8 @@ it("analyzes the pantry against the saved diet", async () => {
     };
     expect(output.profile).toMatchObject({ diet: "vegetarian", source: "supabase" });
     expect(output.conflicts.map((conflict) => conflict.name).sort()).toEqual(["chicken", "milk"]);
-    expect(textDeltas(result.events).join("")).toContain("Chicken");
+    expect(textDeltas(result.events).join("")).toContain("chicken: may conflict with vegetarian");
+    expect(result.model.requests).toHaveLength(1);
     expect(paths(result, "/users")).toContain("GET");
   } finally {
     await finish(result);

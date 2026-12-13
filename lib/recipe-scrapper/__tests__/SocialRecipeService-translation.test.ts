@@ -2,7 +2,12 @@ import { Ajv } from "ajv";
 import { buildSocialRecipeRequest, getAnalysisResponseSchema } from "../shared/recipe-ai-utils";
 import { SocialRecipeService } from "../SocialRecipeService";
 import { generateAIContent } from "~/lib/ai/client";
+import { readRecipePlayerEvidence, readRecipeVideoCoverFrames } from "../recipe-video-cover";
 
+jest.mock("../recipe-video-cover", () => ({
+  readRecipePlayerEvidence: jest.fn(),
+  readRecipeVideoCoverFrames: jest.fn(),
+}));
 jest.mock("~/lib/ai/client", () => ({ generateAIContent: jest.fn() }));
 jest.mock("~/utils/logger", () => ({
   log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -37,6 +42,53 @@ const response = (overrides = {}) =>
     },
   });
 beforeEach(() => jest.resetAllMocks());
+
+it.each([
+  ["tiktok", "https://vt.tiktok.com/ZSgxtD9C4/"],
+  ["instagram", "https://www.instagram.com/reel/abc99/"],
+  ["youtube", "https://www.youtube.com/watch?v=-Ksv82YLW-A&t=10s"],
+] as const)(
+  "extracts a translated %s share with a full-food frame and both kinds of amounts",
+  async (platform, url) => {
+    const text = "2 telur, ayam. Kukus selama 15 minit.";
+    const frames = [{ timestamp: 4, mimeType: "image/jpeg" as const, data: "YWJj" }];
+    const original = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => new Response("", { status: 403 }));
+    try {
+      jest.mocked(readRecipeVideoCoverFrames).mockResolvedValue(frames);
+      jest.mocked(readRecipePlayerEvidence).mockResolvedValue({
+        title: "Steamed egg",
+        caption: text,
+        transcript: "",
+        frames,
+        warnings: [],
+      });
+      generate
+        .mockResolvedValueOnce(
+          response({
+            steps: [
+              {
+                step: 1,
+                title: "Steam",
+                description: "Steam for 15 minutes.",
+                sourceQuote: "Kukus selama 15 minit.",
+                sourceInstruction: 1,
+              },
+            ],
+          })
+        )
+        .mockResolvedValueOnce(JSON.stringify({ frameNumber: 1 }));
+      const result = await new SocialRecipeService().analyzeForRecipe({ platform, url, text });
+      expect(result.recipe?.steps[0]?.description).toBe("Steam for 15 minutes.");
+      expect(result.recipe?.imageUrl).toBe("data:image/jpeg;base64,YWJj");
+      expect(result.recipe?.ingredients.map((i) => i.quantity)).toEqual([2, 150]);
+      expect(result.recipe?.ingredients[1]?.notes).toContain("AI estimate");
+      expect(result.recipe?.sourceUrl).toBe(url);
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+);
 
 it("accepts English translations grounded in the original Malay instruction", async () => {
   generate.mockResolvedValueOnce(response());

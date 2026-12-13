@@ -58,6 +58,8 @@ interface CreateIngredientContextType {
   deleteProcessPantryItems: (id: string) => void;
   framePosition: { x: number; y: number };
   updateFramePosition: (framePosition: { x: number; y: number }) => void;
+  previewSize: { width: number; height: number };
+  updatePreviewSize: (size: { width: number; height: number }) => void;
   // Process image immediately (fire and forget, runs in parallel)
   processImage: (imagePath: string, framePosition: { x: number; y: number }) => void;
   removeItem: (id: string) => void;
@@ -119,9 +121,19 @@ export function CreateIngredientProvider({ children }: { children: React.ReactNo
     x: width / 2 - 48, // Center horizontally (minus half frame width: 96px / 2 = 48px)
     y: height / 2 - 48, // Center vertically (minus half frame height: 96px / 2 = 48px)
   });
+  const [previewSize, setPreviewSize] = useState({
+    width,
+    height: (width * 4) / 3,
+  });
 
   const updateFramePosition = useCallback((framePosition: { x: number; y: number }) => {
     setFramePosition(framePosition);
+  }, []);
+
+  const updatePreviewSize = useCallback((size: { width: number; height: number }) => {
+    if (size.width > 0 && size.height > 0) {
+      setPreviewSize(size);
+    }
   }, []);
 
   // Process a single item (runs independently, updates state when done)
@@ -154,9 +166,11 @@ export function CreateIngredientProvider({ children }: { children: React.ReactNo
           throw new Error("Failed to load image");
         }
 
+        const effectiveWidth = previewSize.width > 0 ? previewSize.width : width;
+        const effectiveHeight = previewSize.height > 0 ? previewSize.height : (width * 4) / 3;
         const normalizedFramePosition = {
-          x: (itemFramePosition.x / width) * skImage.width(),
-          y: (itemFramePosition.y / ((width * 4) / 3)) * skImage.height(),
+          x: (itemFramePosition.x / effectiveWidth) * skImage.width(),
+          y: (itemFramePosition.y / effectiveHeight) * skImage.height(),
         };
 
         // Recognition uses the original photo, so it can overlap native segmentation.
@@ -307,7 +321,7 @@ export function CreateIngredientProvider({ children }: { children: React.ReactNo
         );
       }
     },
-    [height, width]
+    [previewSize.height, previewSize.width, width]
   );
 
   const startProcessing = useCallback(
@@ -512,6 +526,8 @@ export function CreateIngredientProvider({ children }: { children: React.ReactNo
         deleteProcessPantryItems,
         framePosition,
         updateFramePosition,
+        previewSize,
+        updatePreviewSize,
         processImage,
         removeItem,
         retryItem,

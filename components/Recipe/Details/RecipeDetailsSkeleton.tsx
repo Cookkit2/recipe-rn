@@ -1,6 +1,7 @@
-import { ScrollView, View, useWindowDimensions } from "react-native";
+import { ScrollView, View } from "react-native";
 import Skeleton from "~/components/ui/skeleton";
 import { P } from "~/components/ui/typography";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 /** Same hero, title, metadata and ingredient layout used by the recipe detail screen. */
 export default function RecipeDetailsSkeleton({
@@ -8,7 +9,7 @@ export default function RecipeDetailsSkeleton({
 }: {
   message?: string;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, heroMaxHeight } = useFoldableLayout();
   return (
     <ScrollView
       className="flex-1 bg-background"
@@ -16,7 +17,7 @@ export default function RecipeDetailsSkeleton({
       accessibilityState={{ busy: true }}
       testID="recipe-details-skeleton"
     >
-      <Skeleton style={{ width, height: width }} />
+      <Skeleton style={{ width, height: heroMaxHeight }} />
       <View className="-mt-8 rounded-t-3xl bg-background px-6 py-8">
         <Skeleton className="h-10 w-4/5 self-center rounded-xl" />
         <Skeleton className="mt-3 h-10 w-3/5 self-center rounded-xl" />

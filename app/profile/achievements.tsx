@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import React, { useEffect, useState, useCallback } from "react";
 import { View, ScrollView, ActivityIndicator, Pressable } from "react-native";
 import { H4, P, Small } from "~/components/ui/typography";
@@ -142,6 +143,7 @@ const ChallengesList = ({ challenges }: { challenges: ChallengeProgress[] }) => 
 };
 
 export default function AchievementsScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const [activeTab, setActiveTab] = useState<TabValue>("achievements");
   const [achievements, setAchievements] = useState<AchievementProgress[]>([]);
   const [challenges, setChallenges] = useState<ChallengeProgress[]>([]);
@@ -204,6 +206,7 @@ export default function AchievementsScreen() {
 
   return (
     <ScrollView
+      style={horizontalInsets}
       contentInsetAdjustmentBehavior="automatic"
       showsVerticalScrollIndicator={false}
       className="bg-background"

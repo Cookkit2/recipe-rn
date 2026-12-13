@@ -61,7 +61,7 @@ export function SearchContent({
   transparent?: boolean;
   initialConversation?: boolean;
 }) {
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   // Keep the inline Pantry surface anchored while the keyboard opens.
   const contentTop =
@@ -125,6 +125,7 @@ export function SearchContent({
   return (
     <View
       testID={TEST_IDS.search.screen}
+      style={{ marginLeft: left, marginRight: right }}
       className={transparent ? "flex-1" : "flex-1 bg-background"}
     >
       {sessionStarted ? (

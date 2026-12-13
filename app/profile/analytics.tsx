@@ -50,7 +50,7 @@ function getDateRangeForPeriod(period: TimePeriod): { start?: number; end?: numb
 
 function AnalyticsContent() {
   const headerHeight = useHeaderHeight();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const { selectedTimePeriod, selectedMetric } = useWasteAnalyticsStore();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -138,7 +138,7 @@ function AnalyticsContent() {
       keyExtractor={(item) => item.id}
       renderItem={renderWaste}
       estimatedItemSize={120}
-      contentPadding={{ top: headerHeight, bottom: bottom + 24 }}
+      contentPadding={{ left, right, top: headerHeight, bottom: bottom + 24 }}
       header={
         <View>
           {/* Metrics Card */}

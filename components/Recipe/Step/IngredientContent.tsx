@@ -17,16 +17,20 @@ import useOnPressScale from "~/hooks/animation/useOnPressScale";
 import Animated from "react-native-reanimated";
 import { useRecipeDetailStore } from "~/store/RecipeDetailContext";
 import { usePantryItemsByType } from "~/hooks/queries/usePantryQueries";
+import { checklistIds } from "~/utils/cooking-ingredients";
+import { scaleIngredientQuantity } from "~/utils/recipe-scaling";
 import { useRecipeSteps } from "~/store/RecipeStepsContext";
 import * as Haptics from "expo-haptics";
 
 export const IngredientsContent: React.FC<{
   ingredients: RecipeIngredient[];
   totalSteps: number;
-}> = ({ ingredients }) => {
+  hideStartButton?: boolean;
+}> = ({ ingredients, hideStartButton = false }) => {
   const colors = useColors();
   const { data: filteredPantryItems = [] } = usePantryItemsByType("all");
-  const { usedIngredientIds, toggleIngredient, allIngredientsUsed, goToNextStep } =
+  const ids = checklistIds(ingredients);
+  const { recipe, usedIngredientIds, toggleIngredient, allIngredientsUsed, goToNextStep } =
     useRecipeSteps();
   const { servings } = useRecipeDetailStore();
 
@@ -57,18 +61,19 @@ export const IngredientsContent: React.FC<{
         </H2>
         <View className="flex-row flex-wrap w-full max-w-sm pt-2 pb-6 -mx-1">
           {ingredients.map((item, index) => (
-            <View key={item.relatedIngredientId} className="basis-1/3 p-1 mb-3">
+            <View key={ids[index]} className="basis-1/3 p-1 mb-3">
               <IngredientItem
                 ingredient={item}
+                quantity={scaleIngredientQuantity(item.quantity, recipe.servings ?? 1, servings)}
                 index={index}
                 matchedPantryItem={findMatch(item)}
-                isUsed={usedIngredientIds.has(item.relatedIngredientId)}
-                onToggle={() => toggleIngredient(item.relatedIngredientId)}
+                isUsed={usedIngredientIds.has(ids[index]!)}
+                onToggle={() => toggleIngredient(ids[index]!)}
               />
             </View>
           ))}
         </View>
-        {allIngredientsUsed && (
+        {allIngredientsUsed && !hideStartButton && (
           <Button
             size="lg"
             onPress={() => goToNextStep(servings)}
@@ -90,12 +95,12 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 const IngredientItem: React.FC<{
   ingredient: RecipeIngredient;
+  quantity: number;
   index: number;
   matchedPantryItem: PantryItem | null | undefined;
   isUsed: boolean;
   onToggle: () => void;
-}> = ({ ingredient, index, matchedPantryItem, isUsed, onToggle }) => {
-  const { servings } = useRecipeDetailStore();
+}> = ({ ingredient, quantity, index, matchedPantryItem, isUsed, onToggle }) => {
   const colors = useColors();
   const router = useRouter();
   const { animatedStyle, handlePressIn, handlePressOut } = useOnPressScale();
@@ -121,7 +126,7 @@ const IngredientItem: React.FC<{
       accessibilityRole="button"
       accessibilityState={{ selected: isUsed }}
       accessibilityLabel={`${titleCase(ingredient.name)}. Quantity: ${
-        ingredient.quantity * servings
+        quantity
       } ${ingredient.unit}. ${
         isUsed ? "Marked as used" : "Tap to mark as used"
       }${pantryItemId ? ". Long-press for pantry details." : ""}`}
@@ -164,7 +169,7 @@ const IngredientItem: React.FC<{
           isUsed ? "line-through opacity-50" : ""
         }`}
       >
-        {ingredient.quantity * servings} {ingredient.unit}
+        {quantity} {ingredient.unit}
       </P>
     </AnimatedPressable>
   );

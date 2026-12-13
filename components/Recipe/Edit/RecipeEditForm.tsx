@@ -20,6 +20,7 @@ import VersionHistorySheet from "./VersionHistorySheet";
 import type { Recipe, RecipeIngredient, RecipeStep } from "~/types/Recipe";
 import { useRecipeVersioning } from "~/hooks/useRecipeVersioning";
 import type { RecipeVersionMetadata } from "~/hooks/useRecipeVersioning";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 type RecipeEditFormProps = {
   recipeId: string;
@@ -47,6 +48,7 @@ export default function RecipeEditForm({
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const titleInputRef = useRef<TextInputInstance>(null);
   const descriptionInputRef = useRef<TextInputInstance>(null);
+  const { isDualPane, hingeGutter } = useFoldableLayout();
 
   // Get version history
   const { versions, isLoadingVersions } = useRecipeVersioning({ recipeId });
@@ -252,77 +254,166 @@ export default function RecipeEditForm({
 
         <Separator className="mx-4" />
 
-        {/* Ingredients Section */}
-        <View className="gap-3 px-4">
-          <View className="flex-row items-center justify-between">
-            <H2>Ingredients</H2>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={handleAddIngredient}
-              className="flex-row items-center gap-2"
+        {isDualPane ? (
+          <View className="flex-row px-4">
+            {/* Left Page: Ingredients Section */}
+            <View className="flex-1 gap-3">
+              <View className="flex-row items-center justify-between">
+                <H2>Ingredients</H2>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleAddIngredient}
+                  className="flex-row items-center gap-2"
+                >
+                  <PlusIcon size={16} strokeWidth={2.5} />
+                  <Text>Add Ingredient</Text>
+                </Button>
+              </View>
+
+              {recipe.ingredients.length === 0 ? (
+                <View className="py-8 items-center justify-center">
+                  <P className="text-muted-foreground text-center">
+                    No ingredients yet. Tap "Add Ingredient" to get started.
+                  </P>
+                </View>
+              ) : (
+                <View className="gap-3">
+                  {recipe.ingredients.map((ingredient, index) => (
+                    <EditIngredientItem
+                      key={`ingredient-${index}-${ingredient.name}`}
+                      ingredient={ingredient}
+                      onChange={(updatedIngredient) =>
+                        handleIngredientChange(index, updatedIngredient)
+                      }
+                      onDelete={() => handleRemoveIngredient(index)}
+                    />
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {/* Central Hinge Gutter */}
+            <View
+              style={{ width: hingeGutter }}
+              className="items-center justify-center"
+              pointerEvents="none"
             >
-              <PlusIcon size={16} strokeWidth={2.5} />
-              <Text>Add Ingredient</Text>
-            </Button>
+              <View className="w-[1px] h-full bg-border/50" />
+            </View>
+
+            {/* Right Page: Steps Section */}
+            <View className="flex-1 gap-3">
+              <View className="flex-row items-center justify-between">
+                <H2>Steps</H2>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleAddStep}
+                  className="flex-row items-center gap-2"
+                >
+                  <PlusIcon size={16} strokeWidth={2.5} />
+                  <Text>Add Step</Text>
+                </Button>
+              </View>
+
+              {recipe.instructions.length === 0 ? (
+                <View className="py-8 items-center justify-center">
+                  <P className="text-muted-foreground text-center">
+                    No steps yet. Tap "Add Step" to get started.
+                  </P>
+                </View>
+              ) : (
+                <View className="gap-3">
+                  {recipe.instructions.map((step, index) => (
+                    <EditStepItem
+                      key={`step-${index}-${step.step}`}
+                      step={step}
+                      onChange={(updatedStep) => handleStepChange(index, updatedStep)}
+                      onDelete={() => handleRemoveStep(index)}
+                    />
+                  ))}
+                </View>
+              )}
+            </View>
           </View>
+        ) : (
+          <>
+            {/* Ingredients Section */}
+            <View className="gap-3 px-4">
+              <View className="flex-row items-center justify-between">
+                <H2>Ingredients</H2>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleAddIngredient}
+                  className="flex-row items-center gap-2"
+                >
+                  <PlusIcon size={16} strokeWidth={2.5} />
+                  <Text>Add Ingredient</Text>
+                </Button>
+              </View>
 
-          {recipe.ingredients.length === 0 ? (
-            <View className="py-8 items-center justify-center">
-              <P className="text-muted-foreground text-center">
-                No ingredients yet. Tap "Add Ingredient" to get started.
-              </P>
+              {recipe.ingredients.length === 0 ? (
+                <View className="py-8 items-center justify-center">
+                  <P className="text-muted-foreground text-center">
+                    No ingredients yet. Tap "Add Ingredient" to get started.
+                  </P>
+                </View>
+              ) : (
+                <View className="gap-3">
+                  {recipe.ingredients.map((ingredient, index) => (
+                    <EditIngredientItem
+                      key={`ingredient-${index}-${ingredient.name}`}
+                      ingredient={ingredient}
+                      onChange={(updatedIngredient) =>
+                        handleIngredientChange(index, updatedIngredient)
+                      }
+                      onDelete={() => handleRemoveIngredient(index)}
+                    />
+                  ))}
+                </View>
+              )}
             </View>
-          ) : (
-            <View className="gap-3">
-              {recipe.ingredients.map((ingredient, index) => (
-                <EditIngredientItem
-                  key={`ingredient-${index}-${ingredient.name}`}
-                  ingredient={ingredient}
-                  onChange={(updatedIngredient) => handleIngredientChange(index, updatedIngredient)}
-                  onDelete={() => handleRemoveIngredient(index)}
-                />
-              ))}
-            </View>
-          )}
-        </View>
 
-        <Separator className="mx-4" />
+            <Separator className="mx-4" />
 
-        {/* Steps Section */}
-        <View className="gap-3 px-4">
-          <View className="flex-row items-center justify-between">
-            <H2>Steps</H2>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={handleAddStep}
-              className="flex-row items-center gap-2"
-            >
-              <PlusIcon size={16} strokeWidth={2.5} />
-              <Text>Add Step</Text>
-            </Button>
-          </View>
+            {/* Steps Section */}
+            <View className="gap-3 px-4">
+              <View className="flex-row items-center justify-between">
+                <H2>Steps</H2>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleAddStep}
+                  className="flex-row items-center gap-2"
+                >
+                  <PlusIcon size={16} strokeWidth={2.5} />
+                  <Text>Add Step</Text>
+                </Button>
+              </View>
 
-          {recipe.instructions.length === 0 ? (
-            <View className="py-8 items-center justify-center">
-              <P className="text-muted-foreground text-center">
-                No steps yet. Tap "Add Step" to get started.
-              </P>
+              {recipe.instructions.length === 0 ? (
+                <View className="py-8 items-center justify-center">
+                  <P className="text-muted-foreground text-center">
+                    No steps yet. Tap "Add Step" to get started.
+                  </P>
+                </View>
+              ) : (
+                <View className="gap-3">
+                  {recipe.instructions.map((step, index) => (
+                    <EditStepItem
+                      key={`step-${index}-${step.step}`}
+                      step={step}
+                      onChange={(updatedStep) => handleStepChange(index, updatedStep)}
+                      onDelete={() => handleRemoveStep(index)}
+                    />
+                  ))}
+                </View>
+              )}
             </View>
-          ) : (
-            <View className="gap-3">
-              {recipe.instructions.map((step, index) => (
-                <EditStepItem
-                  key={`step-${index}-${step.step}`}
-                  step={step}
-                  onChange={(updatedStep) => handleStepChange(index, updatedStep)}
-                  onDelete={() => handleRemoveStep(index)}
-                />
-              ))}
-            </View>
-          )}
-        </View>
+          </>
+        )}
       </ScrollView>
 
       {/* Footer with Save/Cancel buttons */}

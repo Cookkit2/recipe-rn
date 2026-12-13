@@ -1,7 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { resolveConflict, type StockConflict } from "~/data/services/householdConflicts";
+import { recipeQueryKeys } from "./recipeQueryKeys";
+import { useAuthStore } from "~/auth/AuthStore";
 import { householdQueryKeys } from "./householdQueryKeys";
 import * as householdApiFunctions from "~/data/api/householdApi";
 import { useHouseholdStore } from "~/store/HouseholdStore";
+import { sharePrivateStock } from "~/data/api/sharePrivateStock";
+import { pantryQueryKeys } from "./pantryQueryKeys";
 import { toast } from "sonner-native";
 
 /**
@@ -10,19 +15,17 @@ import { toast } from "sonner-native";
  * @returns React Query result with household data
  *
  * @remarks
- * - Updates HouseholdStore with fetched household
+ * - The sync coordinator binds the result to the signed-in user
  * - staleTime: 30 seconds for balance between freshness and performance
  */
 export function useCurrentHousehold() {
-  const setHousehold = useHouseholdStore((s) => s.setCurrentHousehold);
+  const user = useAuthStore((s) => s.user);
 
   return useQuery({
-    queryKey: householdQueryKeys.current(),
-    queryFn: async () => {
-      const household = await householdApiFunctions.fetchCurrentHousehold();
-      setHousehold(household);
-      return household;
-    },
+    queryKey: [...householdQueryKeys.current(), user?.id],
+    enabled: !!user && !user.isAnonymous,
+    queryFn: householdApiFunctions.fetchCurrentHousehold,
+    gcTime: 0,
     staleTime: 30 * 1000,
   });
 }
@@ -38,10 +41,11 @@ export function useCurrentHousehold() {
  * - staleTime: 30 seconds for member data
  */
 export function useHouseholdMembers(householdId: string | undefined) {
+  const userId = useAuthStore((s) => s.user?.id);
   return useQuery({
-    queryKey: householdQueryKeys.members(householdId ?? ""),
+    queryKey: [...householdQueryKeys.members(householdId ?? ""), userId],
     queryFn: () => householdApiFunctions.fetchMembers(householdId!),
-    enabled: !!householdId,
+    enabled: !!householdId && !!userId,
     staleTime: 30 * 1000,
   });
 }
@@ -200,19 +204,55 @@ export function useRegenerateInviteCode() {
   });
 }
 
-/**
- * Mutation hook to sync shared stock
- *
- * @returns React Query mutation for syncing shared stock
- *
- * @remarks
- * - No cache invalidation (sync is a background operation)
- * - No toast notifications
- */
+function useRefreshHouseholdPantry() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
+    void client.invalidateQueries({ queryKey: recipeQueryKeys.availability() });
+  };
+}
+
 export function useSyncSharedStock() {
+  const refresh = useRefreshHouseholdPantry();
   return useMutation({
     mutationFn: (householdSupabaseId: string) =>
       householdApiFunctions.syncSharedStock(householdSupabaseId),
+    onSuccess: refresh,
+    retry: false,
+  });
+}
+
+export function useResolveHouseholdConflict() {
+  const refresh = useRefreshHouseholdPantry();
+  return useMutation({
+    mutationFn: ({ entry, action }: { entry: StockConflict; action: "undo" | "dismiss" }) =>
+      resolveConflict(entry, action),
+    retry: false,
+    networkMode: "always",
+    onSuccess: (_, { action }) => {
+      if (action === "undo") {
+        refresh();
+        toast.success("Your edit was restored.");
+      }
+    },
+    onError: () => toast.error("Couldn’t update this item. Check the latest shared pantry."),
+  });
+}
+
+export function useSharePrivateStock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, userId }: { id: string; userId: string }) => sharePrivateStock(id, userId),
+    retry: false,
+    networkMode: "always",
+    onSuccess: (count) => {
+      void client.invalidateQueries({ queryKey: pantryQueryKeys.all });
+      toast.success(
+        count ? "Pantry items added to household sync." : "No new pantry items to share."
+      );
+    },
+    onError: () =>
+      toast.error("Couldn’t verify your household. Check your connection and try again."),
   });
 }
 

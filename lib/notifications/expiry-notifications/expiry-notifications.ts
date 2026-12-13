@@ -1,7 +1,16 @@
-import { scheduleNotification, cancelNotification } from "../notification-service";
+import {
+  scheduleNotification,
+  cancelNotification,
+  getScheduledNotifications,
+} from "../notification-service";
 import type { ExpiryItem } from "../notification-types";
 import { notificationSettingsService } from "~/utils/notification-settings";
 import { recipeApi } from "~/data/api/recipeApi";
+import {
+  indexExpiringFoods,
+  matchingExpiringFoods,
+} from "~/hooks/recommendation/ranking/strategies/ExpiringIngredientsRankingStrategy";
+import type { Recipe } from "~/types/Recipe";
 import {
   EXPIRY_NOTIFICATION_DAYS_BEFORE,
   EXPIRY_NOTIFICATION_BATCH_WINDOW_MS,
@@ -43,7 +52,10 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
 
   // Filter to items that have an expiry date
   const itemsWithExpiry = items.filter(
-    (item): item is ExpiryItem & { expiry_date: Date } => item.expiry_date != null
+    (item): item is ExpiryItem & { expiry_date: Date } =>
+      (item.quantity === undefined || item.quantity > 0) &&
+      item.expiry_date != null &&
+      Number.isFinite(new Date(item.expiry_date).getTime())
   );
 
   if (itemsWithExpiry.length === 0) return;
@@ -92,13 +104,25 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
   const futureGroups = groups.filter((g) => g.notificationDate > now);
   if (futureGroups.length === 0) return;
 
-  const { recipes } = await recipeApi.getRecipeRecommendationsForExpiring({
-    daysBeforeExpiry: EXPIRY_NOTIFICATION_DAYS_BEFORE + 1,
-    maxRecommendations: 5,
-  });
-  const recipeIds = recipes.slice(0, 3).map((r) => r.recipe.id);
+  let candidates: Recipe[] = [];
+  try {
+    // Load the catalog once. Today's expiring stock can be completely unrelated
+    // to an alert scheduled for next month.
+    const { recipes } = await recipeApi.getRecipeRecommendationsForExpiring({
+      items: futureGroups.flatMap((group) => group.items),
+    });
+    candidates = recipes.map(({ recipe }) => recipe);
+  } catch {
+    // Suggestions are optional. A failed lookup must not suppress expiry alerts.
+  }
 
   for (const group of futureGroups) {
+    const foods = indexExpiringFoods(group.items);
+    const recipeIds: string[] = [];
+    for (const recipe of candidates) {
+      if (matchingExpiringFoods(recipe, foods).size > 0) recipeIds.push(recipe.id);
+      if (recipeIds.length === 3) break;
+    }
     const triggerDate = group.notificationDate;
     const firstItem = group.items[0]!;
 
@@ -111,23 +135,18 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
         ? EXPIRY_NOTIFICATION_TITLE
         : `${group.items.length} ingredients expiring soon`;
 
-    const schedulePromises = group.items.map((item) => {
-      const notificationId = getExpiryNotificationId(item.id);
-
-      return scheduleNotification({
-        id: notificationId,
-        title,
-        body,
-        data: {
-          type: "ingredient_expiry",
-          ingredientIds: group.items.map((groupItem) => groupItem.id),
-          ...(recipeIds.length > 0 && { recipeIds }),
-        },
-        trigger: { date: triggerDate },
-      });
+    // One request per group. Removing any group member rebuilds the remaining alert below.
+    await scheduleNotification({
+      id: getExpiryNotificationId(firstItem.id),
+      title,
+      body,
+      data: {
+        type: "ingredient_expiry",
+        ingredientIds: group.items.map((groupItem) => groupItem.id),
+        ...(recipeIds.length > 0 && { recipeIds }),
+      },
+      trigger: { date: triggerDate },
     });
-
-    await Promise.all(schedulePromises);
   }
 }
 
@@ -140,7 +159,34 @@ export async function scheduleExpiryNotifications(items: ExpiryItem[]): Promise<
  */
 export async function cancelExpiryNotification(ingredientId: string): Promise<void> {
   try {
-    await cancelNotification(getExpiryNotificationId(ingredientId));
+    const alerts = await getScheduledNotifications();
+    const remaining = new Set<string>();
+    for (const alert of alerts) {
+      const data = alert.content.data;
+      if (
+        data?.type !== "ingredient_expiry" ||
+        !Array.isArray(data.ingredientIds) ||
+        !data.ingredientIds.includes(ingredientId)
+      )
+        continue;
+      await cancelNotification(alert.identifier);
+      for (const id of data.ingredientIds)
+        if (typeof id === "string" && id !== ingredientId) remaining.add(id);
+    }
+    if (remaining.size) {
+      const { databaseFacade } = await import("~/data/db/DatabaseFacade");
+      const items = await databaseFacade.getAllStock();
+      await scheduleExpiryNotifications(
+        items
+          .filter((item) => remaining.has(item.id))
+          .map(({ id, name, expiryDate, quantity }) => ({
+            id,
+            name,
+            quantity,
+            expiry_date: expiryDate ?? undefined,
+          }))
+      );
+    }
   } catch {
     // Notification might not exist; ignore
   }

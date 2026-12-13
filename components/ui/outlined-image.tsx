@@ -105,7 +105,14 @@ export const OutlinedImage: FC<OutlinedImageProps> = ({
   if (baked?.key === key) {
     const radius = Math.max(1, Math.round(strokeWidth));
     return (
-      <View className="relative" style={[{ width: size, height: size }, style]} collapsable={false}>
+      <View
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        className="relative"
+        style={[{ width: size, height: size }, style]}
+        collapsable={false}
+      >
         <Image
           source={{ uri: baked.uri }}
           style={[
@@ -121,7 +128,14 @@ export const OutlinedImage: FC<OutlinedImageProps> = ({
   }
 
   return (
-    <View className="relative" style={[{ width: size, height: size }, style]} collapsable={false}>
+    <View
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="relative"
+      style={[{ width: size, height: size }, style]}
+      collapsable={false}
+    >
       {offsets.map(([dx, dy], idx) => (
         <Image
           key={`outline-${idx}`}

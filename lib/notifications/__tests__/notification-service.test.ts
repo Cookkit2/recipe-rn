@@ -80,3 +80,23 @@ describe("notification grouping", () => {
     expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
   });
 });
+
+it("uses Expo's immediate trigger for a one-off achievement", async () => {
+  await scheduleNotification({
+    title: "Cooked",
+    body: "First meal",
+    data: { type: "achievement_unlocked" },
+    trigger: { seconds: 0 },
+  });
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      trigger: null,
+      content: expect.objectContaining({ threadIdentifier: "cookkit.achievements" }),
+    })
+  );
+});
+it("rejects unsafe repeating intervals instead of flooding or crashing the native scheduler", async () => {
+  await expect(
+    scheduleNotification({ title: "Repeat", body: "Test", trigger: { seconds: 0, repeats: true } })
+  ).rejects.toThrow();
+});

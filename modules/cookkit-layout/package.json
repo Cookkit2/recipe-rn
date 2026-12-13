@@ -1,0 +1,7 @@
+{
+  "name": "cookkit-layout",
+  "version": "1.0.0",
+  "description": "Container geometry and reserved regions for Cookkit's custom layouts",
+  "license": "MIT",
+  "private": true
+}

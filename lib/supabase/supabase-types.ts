@@ -596,6 +596,26 @@ export type Database = {
           },
         ];
       };
+      household_recipes: {
+        Row: {
+          id: string;
+          household_id: string;
+          author_id: string;
+          source_key: string;
+          snapshot: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          author_id: string;
+          source_key: string;
+          snapshot: Json;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
       households: {
         Row: {
           id: string;

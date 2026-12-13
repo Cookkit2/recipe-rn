@@ -3,6 +3,7 @@ import type { Database, Model } from "@nozbe/watermelondb";
 import type Stock from "~/data/db/models/Stock";
 import type IngredientSynonym from "~/data/db/models/IngredientSynonym";
 import { catalogIdentityForName } from "~/data/services/catalogIdentity";
+import { canAccessStock, prepareStockRemoval } from "~/data/services/householdScope";
 import type {
   AssistantPantryInput,
   AssistantPantryResult,
@@ -87,8 +88,9 @@ export function createAssistantPantryMutator(
 
     return database.write(async () => {
       const collection = database.get<Stock>("stock");
-      const rows = await collection.query().fetch();
+      const stock = await collection.query().fetch();
       const synonyms = await database.get<IngredientSynonym>("ingredient_synonym").query().fetch();
+      const rows = stock.filter(canAccessStock);
       const aliasesFor = (row: Stock) => {
         const stored = synonyms.filter((syn) => syn.stockId === row.id).map((syn) => syn.synonym);
         return (
@@ -198,7 +200,7 @@ export function createAssistantPantryMutator(
             return clarify(
               "I couldn't find that ingredient. Which pantry entry would you like to remove?"
             );
-          await database.batch(matches.map((row) => row.prepareMarkAsDeleted()));
+          await database.batch(matches.map((row) => prepareStockRemoval(row)));
           return { ok: true, status: "removed", removed: matches };
         }
         case "rename": {
@@ -311,7 +313,7 @@ export function createAssistantPantryMutator(
                 resolved?.id ?? target.baseIngredientId ?? selected.baseIngredientId ?? null;
             }),
             ...related,
-            selected.prepareMarkAsDeleted(),
+            prepareStockRemoval(selected),
           ]);
           return { ok: true, status: "merged", item: target };
         }
@@ -330,7 +332,7 @@ export async function undoAssistantPantryAddition(
       .get<Stock>("stock")
       .find(receipt.id)
       .catch(() => null);
-    if (!row) return;
+    if (!row || !canAccessStock(row)) return;
     if (
       row.updatedAt.getTime() !== Date.parse(receipt.updatedAt) ||
       row.name !== receipt.name ||
@@ -357,7 +359,7 @@ export async function undoAssistantPantryAddition(
     }
     await database.batch([
       ...related.map((item) => item.prepareMarkAsDeleted()),
-      row.prepareMarkAsDeleted(),
+      prepareStockRemoval(row),
     ]);
   });
 }

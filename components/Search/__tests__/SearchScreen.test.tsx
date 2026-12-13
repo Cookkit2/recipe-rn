@@ -351,7 +351,9 @@ it("renders search at the live pull position, not a route-param snapshot", async
       {null}
     </SearchEntrance>
   );
-  const entrance = () => screen.getByTestId("search-pull-entrance");
+  expect(screen.queryByTestId("search-pull-entrance")).toBeNull();
+  const entrance = () =>
+    screen.getByTestId("search-pull-entrance", { includeHiddenElements: true });
   expect(StyleSheet.flatten(entrance().props.style).transform).toEqual([{ translateY: 38 }]);
   expect(entrance().props.pointerEvents).toBe("none");
   (offset as { value: number }).value = 76;

@@ -8,6 +8,7 @@ import { H4, P } from "~/components/ui/typography";
 import { HeartIcon, SearchIcon } from "lucide-uniwind";
 import RecipeItemCard from "~/components/Pantry/RecipeItemCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function FavoritesScreen() {
   const { data: favoriteRecipes, isLoading, error, refetch } = useFavorites();
@@ -15,6 +16,7 @@ export default function FavoritesScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const headerHeight = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
+  const { gridColumns } = useFoldableLayout();
 
   const onRefresh = React.useCallback(async () => {
     setRefreshing(true);
@@ -80,8 +82,9 @@ export default function FavoritesScreen() {
       )}
 
       <RecyclingList
+        key={`favorites-${gridColumns}`}
         keyExtractor={(item) => item.id}
-        numColumns={2}
+        numColumns={gridColumns}
         className="bg-background"
         contentPadding={{ left: 12, right: 12, bottom: bottom + 16 }}
         estimatedItemSize={270}

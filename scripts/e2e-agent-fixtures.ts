@@ -16,9 +16,41 @@ import { startOpenAICompatibleServer } from "../lib/agent/testing/openai-compati
 import { startPostgrestFixture } from "../lib/agent/testing/postgrest-fixture";
 
 async function main(): Promise<void> {
+  const recipeId = "22222222-2222-4222-8222-222222222223";
   const database = await startPostgrestFixture(
     {
       baseIngredients: [{ id: "base-eggs", name: "eggs" }],
+      recipes: [
+        {
+          id: recipeId,
+          title: "Egg rice",
+          description: "Eggs and rice for two.",
+          tags: ["meal"],
+          allergens: ["eggs"],
+          calories: null,
+          protein: null,
+          fat: null,
+          carbs: null,
+          fiber: null,
+          servings: 2,
+          cook_minutes: 10,
+          prep_minutes: 5,
+          difficulty_stars: 1,
+        },
+      ],
+      steps: [
+        {
+          id: "step-egg-rice",
+          recipe_id: recipeId,
+          step: 1,
+          title: "Cook together",
+          description: "Stir the eggs into the cooked rice and cook through.",
+        },
+      ],
+      pivots: [
+        { recipe_id: recipeId, name: "eggs", quantity: 2, unit: "count" },
+        { recipe_id: recipeId, name: "Rice", quantity: 100, unit: "g" },
+      ],
     },
     { port: E2E_SUPABASE_PORT }
   );

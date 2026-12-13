@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import { recipeQueryKeys } from "./recipeQueryKeys";
+import { indexExpiringFoods } from "~/hooks/recommendation/ranking/strategies/ExpiringIngredientsRankingStrategy";
 import type { Recipe } from "~/types/Recipe";
 import { recipeApi, rankRecipeRecommendations } from "~/data/api/recipeApi";
 import { databaseFacade } from "~/data/db/DatabaseFacade";
@@ -309,19 +310,18 @@ export function useExpiringRecipes(options?: {
   const days = options?.daysBeforeExpiry ?? 3;
   const expiring = useQuery({
     queryKey: ["pantry", "expiringStocks", days],
-    queryFn: () => databaseFacade.getExpiringStock(days),
+    queryFn: () => databaseFacade.getExpiringFoods(days),
     staleTime: 60 * 1000,
     networkMode: "always",
     enabled,
   });
-  const expiringIngredientIds = useMemo(
-    () => new Set(expiring.data?.map((stock) => stock.id)),
-    [expiring.data]
-  );
-  const rankingContext = useMemo(
-    () => ({ expiringIngredients: expiringIngredientIds }),
-    [expiringIngredientIds]
-  );
+  const { expiringIngredientIds, rankingContext } = useMemo(() => {
+    const items = (expiring.data ?? []).filter((item) => item.quantity > 0);
+    return {
+      expiringIngredientIds: new Set(items.map((stock) => stock.id)),
+      rankingContext: { expiringIngredients: indexExpiringFoods(items) },
+    };
+  }, [expiring.data]);
   const rankingStrategy = useMemo(
     () =>
       new ExpiringIngredientsRankingStrategy({
@@ -342,6 +342,7 @@ export function useExpiringRecipes(options?: {
   return {
     ...recommendations,
     recipes: expiringIngredientIds.size ? recommendations.recipes : [],
+    refetch: () => Promise.all([expiring.refetch(), recommendations.refetch()]),
     expiringIngredientIds,
     isLoading:
       enabled &&

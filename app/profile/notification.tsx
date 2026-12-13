@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import React from "react";
 import { ScrollView, View, Switch } from "react-native";
 import { Card, CardContent } from "~/components/ui/card";
@@ -5,10 +6,13 @@ import { H4, P, Small } from "~/components/ui/typography";
 import { useNotificationSettings } from "~/hooks/useNotificationSettings";
 
 export default function NotificationScreen() {
+  const horizontalInsets = useHorizontalSafeArea();
   const {
     settings,
     permission,
     permissionDenied,
+
+    updateSettings,
     toggleEnabled,
     toggleIngredientExpiry,
     toggleLeftoverReminders,
@@ -16,10 +20,11 @@ export default function NotificationScreen() {
     toggleChallenges,
   } = useNotificationSettings();
 
-  const masterDisabled = !settings.enabled;
+  const masterDisabled = !settings.enabled || !permission?.granted;
 
   return (
     <ScrollView
+      style={horizontalInsets}
       contentInsetAdjustmentBehavior="automatic"
       className="bg-background"
       showsVerticalScrollIndicator={false}
@@ -35,7 +40,11 @@ export default function NotificationScreen() {
             title="Enable Notifications"
             description="Allow Cookkit to send notifications."
           >
-            <Switch value={settings.enabled} onValueChange={toggleEnabled} />
+            <Switch
+              accessibilityLabel="Enable notifications"
+              value={settings.enabled && permission?.granted === true}
+              onValueChange={(next) => void toggleEnabled(next)}
+            />
           </SettingRow>
 
           {permissionDenied && (
@@ -57,6 +66,7 @@ export default function NotificationScreen() {
             disabled={masterDisabled}
           >
             <Switch
+              accessibilityLabel="Ingredient expiry alerts"
               value={settings.ingredientExpiry}
               onValueChange={toggleIngredientExpiry}
               disabled={masterDisabled}
@@ -70,6 +80,7 @@ export default function NotificationScreen() {
             disabled={masterDisabled}
           >
             <Switch
+              accessibilityLabel="Leftover reminders"
               value={settings.leftoverReminders}
               onValueChange={toggleLeftoverReminders}
               disabled={masterDisabled}
@@ -83,6 +94,7 @@ export default function NotificationScreen() {
             disabled={masterDisabled}
           >
             <Switch
+              accessibilityLabel="Achievements and level-ups"
               value={settings.achievements}
               onValueChange={toggleAchievements}
               disabled={masterDisabled}
@@ -90,17 +102,48 @@ export default function NotificationScreen() {
           </SettingRow>
 
           <SettingRow
-            title="Challenges & streaks"
-            description="Daily/weekly challenges and streak reminders."
+            title="Challenges"
+            description="Challenge updates and completions."
             className="mt-4"
             disabled={masterDisabled}
           >
             <Switch
+              accessibilityLabel="Challenges"
               value={settings.challenges}
               onValueChange={toggleChallenges}
               disabled={masterDisabled}
             />
           </SettingRow>
+          {(
+            [
+              ["weeklyPlan", "Meal planning", "Sundays at 10 AM."],
+              ["inactivity", "Pantry check-in", "After seven days away."],
+              ["cookingStreak", "Cooking streak", "The afternoon after you cook."],
+              ["challengeDeadline", "Challenge deadline", "When an active challenge ends today."],
+              ["useSoon", "Use soon", "Daily ideas for ingredients nearing expiry."],
+            ] as const
+          ).map(([key, title, description]) => {
+            const disabled =
+              masterDisabled ||
+              (key === "challengeDeadline" && !settings.challenges) ||
+              (key === "useSoon" && !settings.ingredientExpiry);
+            return (
+              <SettingRow
+                key={key}
+                title={title}
+                description={description}
+                className="mt-4"
+                disabled={disabled}
+              >
+                <Switch
+                  accessibilityLabel={title}
+                  value={!!settings[key]}
+                  disabled={disabled}
+                  onValueChange={(value) => updateSettings({ [key]: value })}
+                />
+              </SettingRow>
+            );
+          })}
         </CardContent>
       </Card>
 

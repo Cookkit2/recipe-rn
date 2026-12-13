@@ -80,6 +80,37 @@ it("uses safe-area spacing rather than padding that compensates for an offscreen
   expect(padding).toBeLessThanOrEqual(34 + 32);
 });
 
+it("features the first recommendation once and keeps every other recipe in the scrollable suggestions", async () => {
+  const screen = await render(<RecipeLists presentation="featured" />);
+  const list = screen.getByTestId("recipes");
+  const featuredCard = list.props.header.props.children[0];
+  expect(featuredCard.props.recipe).toBe(recommendations.recipes[0]!.recipe);
+  expect(featuredCard.props.presentation).toBe("featured");
+  expect(
+    list.props.data.map((item: (typeof recommendations.recipes)[number]) => item.recipe.id)
+  ).toEqual([2, 3, 4]);
+  expect(list.props.numColumns).toBe(2);
+  // Its parent already excludes the local bottom safe area.
+  expect(list.props.contentPadding.bottom).toBe(16);
+  const card = list.props.renderItem({ item: list.props.data[0], index: 0 });
+  expect(card.props.recipe).toBe(recommendations.recipes[1]!.recipe);
+  expect(card.props.presentation).toBe("compact");
+});
+
+it("keeps the featured image inside a short tabletop viewport and resizes it after rotation", async () => {
+  const screen = await render(<RecipeLists presentation="featured" />);
+  const hero = () => screen.getByTestId("recipes").props.header.props.children[0];
+  await fireEvent(screen.getByTestId("recipe-list-frame"), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 645, height: 220 } },
+  });
+  expect(hero().props.featuredImageHeight).toBeGreaterThan(0);
+  expect(hero().props.featuredImageHeight).toBeLessThanOrEqual(110);
+  await fireEvent(screen.getByTestId("recipe-list-frame"), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 520 } },
+  });
+  expect(hero().props.featuredImageHeight).toBe(220);
+});
+
 it("loads more and prefetches from visible item indices rather than estimated scroll pixels", async () => {
   jest.useFakeTimers();
   const original = recommendations.recipes;
@@ -102,6 +133,67 @@ it("loads more and prefetches from visible item indices rather than estimated sc
       jest.advanceTimersByTime(200);
     });
     expect(screen.getByTestId("recipes").props.data).toHaveLength(60);
+    await screen.unmount();
+  } finally {
+    recommendations.recipes = original;
+    jest.useRealTimers();
+  }
+});
+
+it("keeps every Discover result in a themed two-column grid with no Duo hero", async () => {
+  const screen = await render(<RecipeLists presentation="discover" />);
+  const list = screen.getByTestId("recipes");
+  expect(
+    list.props.data.map((entry: (typeof recommendations.recipes)[number]) => entry.recipe.id)
+  ).toEqual([1, 2, 3, 4]);
+  expect(list.props.numColumns).toBe(2);
+  expect(list.props.renderItem({ item: list.props.data[0], index: 0 }).props.presentation).toBe(
+    "compact"
+  );
+  expect(list.props.contentPadding.bottom).toBe(16);
+});
+
+it("reaches the final card of a 10k catalog without requesting the first six images again on every page", async () => {
+  jest.useFakeTimers();
+  const original = recommendations.recipes;
+  const catalog = Array.from({ length: 10000 }, (_, id) => ({
+    recipe: { id, title: "Recipe " + id, imageUrl: "https://example.org/" + id },
+  }));
+  recommendations.recipes = catalog;
+  prefetch.mockClear();
+  try {
+    const screen = await render(<RecipeLists presentation="featured" />);
+    const list = () => screen.getByTestId("recipes");
+    for (let count = 30; count < catalog.length; count += 30) {
+      await fireEvent(list(), "visibleRangeChange", { first: count - 7, last: count - 2 });
+    }
+    expect(list().props.data).toHaveLength(9999);
+    expect(list().props.data.at(-1)).toBe(catalog.at(-1));
+    expect(
+      prefetch.mock.calls.filter(([urls]) => urls[0] === catalog[0]!.recipe.imageUrl)
+    ).toHaveLength(1);
+    await screen.unmount();
+  } finally {
+    recommendations.recipes = original;
+    jest.useRealTimers();
+  }
+});
+
+it("prefetches the most recent visible cards after a fast fling", async () => {
+  jest.useFakeTimers();
+  const original = recommendations.recipes;
+  recommendations.recipes = Array.from({ length: 90 }, (_, id) => ({
+    recipe: { id, title: "Recipe " + id, imageUrl: "https://example.org/" + id },
+  }));
+  try {
+    const screen = await render(<RecipeLists />);
+    const list = () => screen.getByTestId("recipes");
+    await fireEvent(list(), "visibleRangeChange", { first: 7, last: 13 });
+    await fireEvent(list(), "visibleRangeChange", { first: 20, last: 26 });
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(prefetch.mock.calls.at(-1)?.[0][0]).toBe("https://example.org/20");
     await screen.unmount();
   } finally {
     recommendations.recipes = original;

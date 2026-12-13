@@ -44,13 +44,21 @@ export const TAILORED_RECIPE_RESPONSE_SCHEMA = {
   required: ["title", "ingredients", "instructions", "servings"],
 };
 
-export const buildPantryHash = (pantryItems: PantryItem[]): string => {
+export const buildPantryHash = (
+  pantryItems: PantryItem[],
+  preferences?: Parameters<typeof buildTailoredPrompt>[2]
+): string => {
   const normalized = pantryItems
     .map((item) => `${item.name.toLowerCase().trim()}|${item.quantity}|${item.unit}`)
     .sort()
     .join(";;");
 
-  return simpleHash(normalized);
+  return simpleHash(
+    JSON.stringify([
+      normalized,
+      preferences ?? { allergens: [], otherAllergens: [], appliances: [] },
+    ])
+  );
 };
 
 export const buildTailoredPrompt = (

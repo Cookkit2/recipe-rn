@@ -16,12 +16,14 @@ interface RecipeChipProps {
     imageUrl: string;
   };
   isSelectionMode: boolean;
+  plannedServings?: number;
   isSelected: boolean;
   onToggleRecipe?: (id: string) => void;
 }
 
 export default function RecipeChip({
   recipe,
+  plannedServings,
   isSelectionMode,
   isSelected,
   onToggleRecipe,
@@ -29,7 +31,13 @@ export default function RecipeChip({
   const { animatedStyle, roundedStyle, onPressIn, onPressOut } = useButtonAnimation(true, 16);
 
   return (
-    <Link asChild href={`/recipes/${recipe.id}`}>
+    <Link
+      asChild
+      href={{
+        pathname: "/recipes/[recipeId]",
+        params: { recipeId: recipe.id, ...(plannedServings ? { plannedServings } : {}) },
+      }}
+    >
       <Pressable
         className="w-24"
         onPressIn={onPressIn}

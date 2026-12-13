@@ -2,7 +2,7 @@ import "~/global.css";
 import "~/lib/restore-app-theme";
 import React, { useEffect, useMemo } from "react";
 import { useNavigationContainerRef } from "expo-router";
-import { LogBox, Platform, View } from "react-native";
+import { AppState, LogBox, Platform, View } from "react-native";
 import { PortalHost } from "@rn-primitives/portal";
 import { setAndroidNavigationBar } from "~/lib/android-navigation-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -22,6 +22,8 @@ import { StatusBar } from "expo-status-bar";
 import { isRunningInExpoGo } from "expo";
 
 import * as Sentry from "@sentry/react-native";
+import { lazy as lazyModule, Suspense as LazyBoundary } from "react";
+import { useAuthStore } from "~/auth/AuthStore";
 import { initImageCache, resolveImageCacheConfig } from "~/lib/image-cache";
 import { AuthProvider, MockAuthStrategy, SupabaseAuthStrategy } from "~/auth";
 import { TEST_IDS } from "~/constants/test-ids";
@@ -33,13 +35,13 @@ import { AnimatedStack } from "~/components/AnimatedStack";
 import { useNativeAppearance } from "~/hooks/useNativeAppearance";
 import { NotificationProvider } from "~/lib/notifications";
 import { getInstallAnchor } from "~/lib/install-anchor";
+import { homeTouchStart, homeTouchEnd } from "~/lib/analytics/home-metrics";
 import {
-  diffCustomerInfo,
+  observeCustomerInfo,
   emitAppFirstOpen,
-  emitFunnelEvent,
   emitSessionStart,
 } from "~/lib/analytics/funnel-events";
-import { reportBudgetBreach } from "~/utils/perf-budget-check";
+
 import RecipeLinkHandler from "~/components/Recipe/RecipeLinkHandler";
 import LeftoverReminderCoordinator from "~/lib/notifications/LeftoverReminderCoordinator";
 import SocialRecipeShareHandler from "~/components/Recipe/SocialRecipeShareHandler";
@@ -54,28 +56,11 @@ if (IS_E2E) {
   LogBox.ignoreAllLogs();
 }
 
-/**
- * Approximate cold-start launch timestamp (issue #733). Captured at this
- * module's evaluation, which is as close to JS bundle start as user code
- * gets. Used only for the warn-level budget-check regression signal below;
- * it is a coarse JS-thread approximation, NOT a true Time-to-Interactive
- * measurement (which requires native instrumentation such as expo-observe's
- * markInteractive — not yet present on this branch).
- */
-const LAUNCH_TS = Date.now();
 const usePlatformSpecificSetup = Platform.select({
   web: useSetWebBackgroundClassName,
   android: useSetAndroidNavigationBar,
   default: noop,
 });
-
-/**
- * Previous CustomerInfo snapshot, used by the customerInfoUpdateListener to
- * diff entitlement transitions (cancel / refund / activation) for funnel
- * analytics (issue #718). Module-scoped because the listener is registered
- * once on idle init and must remember state across its callbacks.
- */
-let prevCustomerInfo: CustomerInfo | null = null;
 
 const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: !isRunningInExpoGo(),
@@ -111,6 +96,16 @@ Sentry.init({
   // spotlight: __DEV__,
 });
 
+const HouseholdSync = lazyModule(() => import("~/components/HouseholdSyncCoordinator"));
+function SignedInSync() {
+  const active = useAuthStore((state) => !!state.user && !state.user.isAnonymous);
+  return active && !IS_E2E ? (
+    <LazyBoundary fallback={null}>
+      <HouseholdSync />
+    </LazyBoundary>
+  ) : null;
+}
+
 export default Sentry.wrap(function RootLayout() {
   usePlatformSpecificSetup();
   useNativeAppearance();
@@ -140,7 +135,13 @@ export default Sentry.wrap(function RootLayout() {
 
   return (
     <GestureHandlerRootView className="flex-1 bg-background">
-      <View testID={TEST_IDS.appRoot} collapsable={false} style={{ flex: 1 }}>
+      <View
+        testID={TEST_IDS.appRoot}
+        collapsable={false}
+        style={{ flex: 1 }}
+        onTouchStart={homeTouchStart}
+        onTouchEnd={homeTouchEnd}
+      >
         <SafeAreaProvider>
           <QueryProvider>
             <AuthProvider strategy={authStrategy} autoInitialize={true}>
@@ -149,6 +150,7 @@ export default Sentry.wrap(function RootLayout() {
                   <RecipeLoadingGlowProvider>
                     <StatusBar style="auto" />
                     <LeftoverReminderCoordinator />
+                    <SignedInSync />
                     <MealPlanCalendarProvider>
                       <RecipeLinkHandler />
                       <SocialRecipeShareHandler />
@@ -250,15 +252,6 @@ function useCoreStartupTasks(ref: any) {
           if (!startupCancelled) cancelCatalogMaintenance = startIngredientCatalogMaintenance();
         })
         .catch(() => console.warn("Ingredient catalog maintenance unavailable"));
-
-      // --- Regression signal (issue #733 AC#6) ---
-      // Warn-level budget check: compare the elapsed time since LAUNCH_TS to
-      // the cold-start TTI budget and emit a Sentry breadcrumb on breach.
-      // This is a coarse JS-thread approximation (idle fires after first
-      // paint + when the thread is free); a true TTI measurement requires
-      // native Observe instrumentation that is not yet on this branch.
-      const elapsedMs = Date.now() - LAUNCH_TS;
-      reportBudgetBreach("coldStartTti", elapsedMs);
     });
 
     return () => {
@@ -275,6 +268,8 @@ function useRevenueCatSetup() {
     if (!arePaywallsEnabled()) return;
 
     let customerInfoListener: CustomerInfoUpdateListener | undefined;
+    let stopRefresh: (() => void) | undefined;
+    let disposed = false;
 
     const handle = requestIdleCallback(() => {
       const appleApiKey =
@@ -292,29 +287,49 @@ function useRevenueCatSetup() {
       Purchases.setLogLevel(LOG_LEVEL.ERROR);
       Purchases.configure({ apiKey });
 
-      customerInfoListener = (customerInfo: CustomerInfo) => {
-        // Diff against the previously seen CustomerInfo to derive funnel
-        // transitions (entitlement_changed / paid_converted / cancel /
-        // refund / Day-0 cancel) per issue #718. Each emit() is wrapped in
-        // try/catch internally so analytics cannot break this listener.
-        try {
-          const anchor = getInstallAnchor();
-          for (const evt of diffCustomerInfo(prevCustomerInfo, customerInfo, anchor)) {
-            emitFunnelEvent(
-              evt.type,
-              evt.triggerSource ? { triggerSource: evt.triggerSource } : {}
-            );
-          }
-        } catch {
-          /* analytics must never break the entitlement cache invalidation */
-        }
-        prevCustomerInfo = customerInfo;
+      // Never put a flag fetch on the first paywall's presentation path.
+      const refresh = () => {
+        void import("~/lib/experiments/paywallOffering")
+          .then(({ refreshOfferings }) => {
+            if (!disposed) return refreshOfferings();
+          })
+          .catch(() => {
+            /* The native offering remains available. */
+          });
+      };
+      refresh();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") refresh();
+      });
+      stopRefresh = () => subscription.remove();
+
+      const observe = (info: CustomerInfo) => {
+        if (disposed) return;
+        void import("~/lib/experiments/purchaseAttribution")
+          .then(({ lookupPurchase }) => {
+            if (!disposed) return observeCustomerInfo(info, getInstallAnchor(), lookupPurchase);
+          })
+          .catch(() => {
+            /* Optional analytics. */
+          });
+      };
+      customerInfoListener = (info) => {
         invalidateSubscriptionEntitlementsQuery();
+        observe(info);
       };
       Purchases.addCustomerInfoUpdateListener(customerInfoListener);
+      // A listener may first fire only after a purchase. Seed the comparison
+      // with the pre-purchase state, ignoring late or duplicate snapshots.
+      void Purchases.getCustomerInfo()
+        .then(observe)
+        .catch(() => {
+          /* Offline. */
+        });
     });
 
     return () => {
+      disposed = true;
+      stopRefresh?.();
       cancelIdleCallback(handle);
       if (customerInfoListener) {
         Purchases.removeCustomerInfoUpdateListener(customerInfoListener);

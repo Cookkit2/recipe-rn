@@ -7,10 +7,12 @@ import { useRecentlyCookedRecipes } from "~/hooks/queries/useCookingHistoryQueri
 import { H4, P } from "~/components/ui/typography";
 import { ChefHatIcon } from "lucide-uniwind";
 import CookedRecipeCard from "~/components/Profile/CookedRecipes/CookedRecipeCard";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function CookedRecipes() {
   const headerHeight = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
+  const { gridColumns } = useFoldableLayout();
   // Fetch recently cooked recipes
   const { data: cookedRecipes, isLoading, error } = useRecentlyCookedRecipes(50);
   type CookedItem = NonNullable<typeof cookedRecipes>[number];
@@ -44,8 +46,9 @@ export default function CookedRecipes() {
 
   return (
     <RecyclingList
+      key={`cooked-${gridColumns}`}
       keyExtractor={(item) => item.recipeId}
-      numColumns={2}
+      numColumns={gridColumns}
       className="bg-background"
       contentPadding={{ left: 12, right: 12, top: headerHeight, bottom: bottom + 16 }}
       estimatedItemSize={290}

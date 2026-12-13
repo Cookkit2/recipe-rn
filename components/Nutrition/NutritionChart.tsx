@@ -172,7 +172,8 @@ function XAxisLabels({
 
 export function NutritionChart({ data, className }: NutritionChartProps) {
   const { width } = useWindowDimensions();
-  const chartWidth = Math.max(100, width - 48);
+  const [measuredWidth, setMeasuredWidth] = React.useState<number | null>(null);
+  const chartWidth = Math.max(100, measuredWidth ?? width - 48);
   let content;
   if (data.length === 0) {
     content = <ChartEmptyState message="No nutrition data available for this period" />;
@@ -246,7 +247,14 @@ export function NutritionChart({ data, className }: NutritionChartProps) {
 
   return (
     <ChartCard title="Weekly Nutrition" className={className}>
-      {content}
+      <View
+        onLayout={(event) => {
+          const layoutWidth = Math.floor(event.nativeEvent.layout.width);
+          if (layoutWidth > 0) setMeasuredWidth(layoutWidth);
+        }}
+      >
+        {content}
+      </View>
     </ChartCard>
   );
 }

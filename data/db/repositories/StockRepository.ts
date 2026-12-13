@@ -1,9 +1,23 @@
 import { isSameIngredient } from "~/utils/ingredient-identity";
 import { matchesRecipeIngredient } from "~/utils/recipe-ingredient-match";
+import {
+  activeHouseholdId,
+  canAccessStock,
+  prepareStockRemoval,
+} from "~/data/services/householdScope";
 import { Q } from "@nozbe/watermelondb";
 import Stock, { type StockData } from "../models/Stock";
 import type IngredientSynonym from "../models/IngredientSynonym";
-import { BaseRepository, type SearchOptions } from "./BaseRepository";
+import { BaseRepository, type PaginationOptions, type SearchOptions } from "./BaseRepository";
+
+// Apply scope before sorting, pagination and counts. Private rows are device-local.
+function visibleStock() {
+  const householdId = activeHouseholdId();
+  const privateStock = Q.where("household_id", null);
+  return householdId
+    ? Q.or(privateStock, Q.and(Q.where("household_id", householdId), Q.where("quantity", Q.gt(0))))
+    : privateStock;
+}
 
 export interface StockSearchOptions extends SearchOptions {
   storageType?: string;
@@ -18,15 +32,46 @@ export class StockRepository extends BaseRepository<Stock> {
     super("stock");
   }
 
+  override async findById(id: string) {
+    const row = await super.findById(id);
+    return row && canAccessStock(row) ? row : null;
+  }
+
+  override async findAll(options: PaginationOptions = {}) {
+    return this.applyPagination(this.collection.query(visibleStock()), options).fetch();
+  }
+
+  override async count() {
+    return this.collection.query(visibleStock()).fetchCount();
+  }
+
+  override async delete(id: string) {
+    await this.collection.database.write(async () => {
+      const row = await this.findById(id);
+      if (!row) throw new Error("Stock item not found");
+      await this.collection.database.batch([prepareStockRemoval(row, "destroy")]);
+    });
+  }
+
+  override async deleteRecords(records: Stock[]) {
+    if (!records.length) return;
+    await this.collection.database.write(async () => {
+      if (!records.every(canAccessStock)) throw new Error("Stock item not found");
+      await this.collection.database.batch(
+        records.map((row) => prepareStockRemoval(row, "destroy"))
+      );
+    });
+  }
+
   async updateRaw(id: string, data: Partial<Stock> & Record<string, unknown>): Promise<Stock> {
+    const stock = await this.findById(id);
+    if (!stock) throw new Error("Stock item not found");
     let updates = data;
     if (data.name !== undefined && data.baseIngredientId === undefined) {
-      const stock = await this.collection.find(id);
       if (!isSameIngredient(stock.name, data.name)) {
         updates = { ...data, baseIngredientId: null };
       }
     }
-    const stock = await this.collection.find(id);
     return stock.update((record) => {
       for (const key in updates) {
         if (Object.prototype.hasOwnProperty.call(updates, key) && updates[key] !== undefined) {
@@ -39,7 +84,7 @@ export class StockRepository extends BaseRepository<Stock> {
 
   // Search stock items with filters
   async searchStock(options: StockSearchOptions = {}): Promise<Stock[]> {
-    let query = this.collection.query();
+    let query = this.collection.query(visibleStock());
 
     // Text search on name
     if (options.searchTerm) {
@@ -123,6 +168,7 @@ export class StockRepository extends BaseRepository<Stock> {
 
     return await this.collection
       .query(
+        visibleStock(),
         Q.and(
           Q.where("expiry_date", Q.notEq(null)),
           Q.where("expiry_date", Q.lte(threshold.getTime())),
@@ -134,12 +180,14 @@ export class StockRepository extends BaseRepository<Stock> {
 
   // Get stock by storage type
   async getStockByStorageType(storageType: string): Promise<Stock[]> {
-    return await this.collection.query(Q.where("storage_type", Q.eq(storageType))).fetch();
+    return await this.collection
+      .query(visibleStock(), Q.where("storage_type", Q.eq(storageType)))
+      .fetch();
   }
 
   // Get all storage types
   async getAllStorageTypes(): Promise<string[]> {
-    const items = await this.collection.query().fetch();
+    const items = await this.findAll();
     const types = new Set<string>();
 
     items.forEach((item) => {
@@ -161,7 +209,7 @@ export class StockRepository extends BaseRepository<Stock> {
     const stockIds = stockCategories.map((sc: any) => sc.stockId);
     if (stockIds.length === 0) return [];
 
-    return await this.collection.query(Q.where("id", Q.oneOf(stockIds))).fetch();
+    return await this.collection.query(visibleStock(), Q.where("id", Q.oneOf(stockIds))).fetch();
   }
 
   // Get stock by synonym (for recipe matching)
@@ -174,13 +222,15 @@ export class StockRepository extends BaseRepository<Stock> {
     const stockIds = synonyms.map((syn: any) => syn.stockId);
     if (stockIds.length === 0) return [];
 
-    return await this.collection.query(Q.where("id", Q.oneOf(stockIds))).fetch();
+    return await this.collection.query(visibleStock(), Q.where("id", Q.oneOf(stockIds))).fetch();
   }
 
   // Find stock by name or synonym (for recipe matching)
   async findByNameOrSynonym(name: string): Promise<Stock[]> {
     // First try exact name match
-    const nameMatch = await this.collection.query(Q.where("name", Q.eq(name))).fetch();
+    const nameMatch = await this.collection
+      .query(visibleStock(), Q.where("name", Q.eq(name)))
+      .fetch();
 
     if (nameMatch.length > 0) return nameMatch;
 
@@ -230,7 +280,9 @@ export class StockRepository extends BaseRepository<Stock> {
     // Pushed filtering down to SQLite using Q.lte instead of fetching all items
     // and filtering in-memory. This prevents full table scans and reduces memory
     // overhead from instantiating unnecessary WatermelonDB models across the bridge.
-    return await this.collection.query(Q.where("quantity", Q.lte(threshold))).fetch();
+    return await this.collection
+      .query(visibleStock(), Q.where("quantity", Q.lte(threshold)))
+      .fetch();
   }
 
   // Create stock with categories and synonyms
@@ -349,7 +401,7 @@ export class StockRepository extends BaseRepository<Stock> {
     }[]
   > {
     // 1. Fetch all stocks
-    const stocks = await this.collection.query().fetch();
+    const stocks = await this.findAll();
 
     // 2. Fetch all synonyms
     const synonymCollection =

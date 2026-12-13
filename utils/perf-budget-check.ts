@@ -83,3 +83,32 @@ export function reportBudgetBreach(key: PerfBudgetKey, recordedMs: number): Budg
 
   return result;
 }
+
+let recorded = false;
+export function markScreenReady(screen: "pantry" | "welcome" | "firstCook") {
+  if (recorded) return;
+  const started = (performance as Performance & { rnStartupTiming?: { startTime?: number } })
+    .rnStartupTiming?.startTime;
+  if (
+    typeof started !== "number" ||
+    !Number.isFinite(started) ||
+    started <= 0 ||
+    started > performance.now()
+  )
+    return;
+  recorded = true;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const elapsed = Math.round(performance.now() - started);
+      reportBudgetBreach("coldStartTti", elapsed);
+      try {
+        Sentry.addBreadcrumb({
+          category: "startup",
+          message: "First usable screen",
+          data: { screen, elapsed },
+        });
+      } catch {}
+      if (__DEV__) console.info("[startup]", screen, elapsed, "ms");
+    })
+  );
+}

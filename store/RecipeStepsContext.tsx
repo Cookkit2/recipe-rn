@@ -1,13 +1,12 @@
 import { toast } from "sonner-native";
+import { homeMilestone } from "~/lib/analytics/home-metrics";
 import React, { createContext, useContext, useCallback, useState, useRef, useMemo } from "react";
-import type { Model } from "@nozbe/watermelondb";
 import { useRouter } from "expo-router";
 import { useAnimatedReaction, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { CarouselRef } from "react-native-reanimated-carousel";
 import type { TextLoopRef } from "~/components/ui/TextLoop";
-import type { Recipe, RecipeIngredient } from "~/types/Recipe";
-import type { PantryItem } from "~/types/PantryItem";
+import type { Recipe } from "~/types/Recipe";
 import type { StepPageData } from "~/types/Recipe";
 import { storage, database } from "~/data";
 import {
@@ -21,12 +20,8 @@ import {
   useUpdatePantryItem,
   useDeletePantryItem,
 } from "~/hooks/queries/usePantryQueries";
-import { matchesRecipeIngredient } from "~/utils/recipe-ingredient-match";
-import {
-  areDimensionsCompatible,
-  convertToBaseUnit,
-  roundToReasonablePrecision,
-} from "~/utils/unit-converter";
+import { roundToReasonablePrecision } from "~/utils/unit-converter";
+import { checklistIds, cookingDeductions } from "~/utils/cooking-ingredients";
 import { queryClient } from "./QueryProvider";
 import { recipeQueryKeys } from "~/hooks/queries/recipeQueryKeys";
 import { cookingHistoryQueryKeys } from "~/hooks/queries/useCookingHistoryQueries";
@@ -87,12 +82,12 @@ export function RecipeStepsProvider({
   // Rating modal state
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [isCompletingRecipe, setIsCompletingRecipe] = useState(false);
+  const finishing = useRef(false);
   const pendingServings = useRef<number>(0);
 
   // Ingredient tick-off state for the active cook session.
   // Persisted to MMKV per-recipe (keyed by baseRecipeId) so it survives step
-  // navigation within a single cook; resets on a fresh entry via the recipe's
-  // own key namespace. Values are JSON arrays of relatedIngredientId strings.
+  // navigation and interrupted cooks. Clear only once the meal is saved.
   const usedIngredientsStorageKey = `${USED_INGREDIENTS_PREFIX}${baseRecipeId}`;
   const [usedIngredientIds, setUsedIngredientIds] = useState<Set<string>>(() => {
     try {
@@ -133,12 +128,7 @@ export function RecipeStepsProvider({
     [persistUsedIngredientIds]
   );
 
-  // Count ingredient-related step pages to derive the "all ticked" condition.
-  // Ingredient ids on the recipe are stable via relatedIngredientId.
-  const ingredientIds = useMemo(
-    () => recipe.ingredients.map((ing) => ing.relatedIngredientId).filter(Boolean) as string[],
-    [recipe.ingredients]
-  );
+  const ingredientIds = useMemo(() => checklistIds(recipe.ingredients), [recipe.ingredients]);
   const allIngredientsUsed =
     ingredientIds.length > 0 && ingredientIds.every((id) => usedIngredientIds.has(id));
 
@@ -148,7 +138,6 @@ export function RecipeStepsProvider({
 
   const updateEndTime = useCallback(() => {
     setEndTime(Date.now());
-    storage.set(RECIPE_COOKED_KEY, true);
   }, []);
 
   const showCompletionToast = useCallback(() => {
@@ -187,180 +176,76 @@ export function RecipeStepsProvider({
 
   const handleRecipeCompletion = useCallback(
     async (servings: number, rating?: number, notes?: string) => {
-      // Record the cooking in the database
+      // Voice and touch can finish in the same frame, before React updates the button.
+      if (finishing.current) return;
+      finishing.current = true;
       try {
         await database.recordCooking(baseRecipeId, {
           rating,
           notes: notes || `Cooked ${servings} serving${servings !== 1 ? "s" : ""}`,
           servingsMade: servings,
         });
-
-        // Try to record consumption of ingredients
-        try {
-          // Get ingredients for this recipe
-          const recipe = await database.getRecipeById(baseRecipeId);
-          if (recipe) {
-            const ingredients = await recipe.ingredients.fetch();
-            const ingredientNames = ingredients.map((i) => i.name);
-
-            const now = Date.now();
-
-            // ⚡ Bolt Performance Optimization:
-            // Use Promise.all to fetch all matching stocks concurrently instead of a sequential for...of loop.
-            // This prevents an N+1 query bottleneck. Database writes are kept in a sequential loop below
-            // to avoid lock contention.
-            const stockMatches = await Promise.all(
-              ingredients.map(async (ingredient) => {
-                const matchingStocks = await database.getStockByIngredient(ingredient.name);
-                return {
-                  ingredient,
-                  exactMatch: matchingStocks.length > 0 ? matchingStocks[0] : null,
-                };
-              })
-            );
-
-            const batchOperations: Model[] = [];
-
-            for (const { ingredient, exactMatch } of stockMatches) {
-              if (exactMatch && exactMatch.quantity > 0 && exactMatch.expiryDate) {
-                // Only track if it hasn't expired yet
-                if (now <= exactMatch.expiryDate.getTime()) {
-                  batchOperations.push(
-                    database.prepareRecordConsumption(
-                      exactMatch.id,
-                      Math.min(ingredient.quantity, exactMatch.quantity),
-                      {
-                        recipeId: baseRecipeId,
-                        consumedDate: now,
-                        isBeforeExpiry: true,
-                      }
-                    )
-                  );
-                }
-              }
-            }
-
-            if (batchOperations.length > 0) {
-              await database.batch(batchOperations);
-            }
-          }
-        } catch (error) {
-          log.error("Failed to record ingredient consumption:", error);
-        }
-
-        // Check for achievements after recording cooking
-        // This will trigger achievement checks and unlock any newly achieved milestones
-        await achievementService.checkAchievements();
       } catch {
-        // Continue even if recording fails
-      }
-
-      // Find matching pantry items
-      const matches: Array<{
-        pantryItem: PantryItem;
-        recipeIngredient: RecipeIngredient;
-      }> = [];
-
-      recipe.ingredients.forEach((recipeIngredient) => {
-        const matchingPantryItem = pantryItems.find((pantryItem) =>
-          matchesRecipeIngredient(pantryItem.name, recipeIngredient.name, pantryItem.synonyms || [])
-        );
-        if (matchingPantryItem) {
-          matches.push({ pantryItem: matchingPantryItem, recipeIngredient });
-        }
-      });
-
-      // If no matches found, just navigate away
-      if (matches.length === 0) {
-        router.dismissTo("/");
-        showCompletionToast();
+        finishing.current = false;
+        toast.error("Couldn’t save this meal. Please try again.");
         return;
       }
-
-      // Automatically deduct ingredients without showing alerts
+      homeMilestone("cook_completed");
+      persistUsedIngredientIds(new Set());
+      setUsedIngredientIds(new Set());
       try {
-        let ingredientsUsedBeforeExpiryCount = 0;
-
-        const updatePromises = matches.map(async ({ pantryItem, recipeIngredient }) => {
-          let reductionInPantryUnits: number;
-
-          // Check if ingredient is used before expiry
-          if (pantryItem.expiry_date) {
-            const expiryDate = new Date(pantryItem.expiry_date);
-            const now = new Date();
-            // Reset times to compare just the dates
-            expiryDate.setHours(0, 0, 0, 0);
-            now.setHours(0, 0, 0, 0);
-
-            if (expiryDate >= now) {
-              ingredientsUsedBeforeExpiryCount++;
-            }
-          }
-
-          // Check if dimensions are compatible (both weight, both volume, etc.)
-          if (areDimensionsCompatible(pantryItem.unit, recipeIngredient.unit)) {
-            // Convert both to base units for accurate comparison
-            const recipeInBase = convertToBaseUnit(
-              recipeIngredient.quantity,
-              recipeIngredient.unit
-            );
-            const pantryInBase = convertToBaseUnit(pantryItem.quantity, pantryItem.unit);
-
-            if (pantryInBase > 0) {
-              // Calculate reduction as a proportion of pantry quantity
-              // E.g., if recipe needs 50ml and pantry has 1L (1000ml), reduce by 50/1000 * 1 = 0.05L
-              reductionInPantryUnits = (recipeInBase / pantryInBase) * pantryItem.quantity;
-            } else {
-              reductionInPantryUnits = 0;
-            }
-          } else {
-            // Incompatible dimensions or unknown units
-            // If both units normalize to the same string, assume they're compatible
-            const normalizedPantryUnit = pantryItem.unit.toLowerCase().trim();
-            const normalizedRecipeUnit = recipeIngredient.unit.toLowerCase().trim();
-
-            if (normalizedPantryUnit === normalizedRecipeUnit) {
-              // Same unit (case-insensitive), deduct recipe quantity
-              reductionInPantryUnits = recipeIngredient.quantity;
-            } else {
-              // Different unknown units, fall back to deducting 1 unit
-              reductionInPantryUnits = 1;
-            }
-          }
-
-          // Multiply by servings to get total reduction amount
-          const totalReductionAmount = reductionInPantryUnits * servings;
-          const newQuantity = roundToReasonablePrecision(
-            Math.max(0, pantryItem.quantity - totalReductionAmount)
-          );
-
-          if (newQuantity <= 0) {
-            return deletePantryItemMutation.mutateAsync(pantryItem.id);
-          } else {
-            return updatePantryItemMutation.mutateAsync({
-              id: pantryItem.id,
-              updates: { quantity: newQuantity },
-            });
-          }
-        });
-
-        await Promise.all(updatePromises);
-
-        // Update the achievements tracker if any unexpired ingredients were used
-        if (ingredientsUsedBeforeExpiryCount > 0) {
-          const currentCount = Number(storage.get(INGREDIENTS_USED_BEFORE_EXPIRY_KEY)) || 0;
-          storage.set(
-            INGREDIENTS_USED_BEFORE_EXPIRY_KEY,
-            (currentCount + ingredientsUsedBeforeExpiryCount).toString()
-          );
-
-          // Trigger achievement check again to pick up the new metric
-          await achievementService.checkAchievements();
-        }
+        storage.set(RECIPE_COOKED_KEY, true);
       } catch {
-        // Silent error handling - errors are handled gracefully
+        log.warn("Could not save first cook progress");
       }
 
+      // Use the active recipe, including tailoring, for both stock and consumption logs.
+      const deductions = cookingDeductions(
+        recipe.ingredients,
+        recipe.servings ?? 1,
+        servings,
+        pantryItems
+      );
+      const results = await Promise.allSettled(
+        deductions.map(async ({ item, quantity }) => {
+          if (quantity <= 0) await deletePantryItemMutation.mutateAsync(item.id);
+          else await updatePantryItemMutation.mutateAsync({ id: item.id, updates: { quantity } });
+        })
+      );
+      const now = Date.now();
+      const today = new Date(now).setHours(0, 0, 0, 0);
+      const usedBeforeExpiry = deductions.filter(
+        ({ item }, index) =>
+          results[index]?.status === "fulfilled" &&
+          item.expiry_date &&
+          new Date(item.expiry_date).getTime() >= today
+      );
+      try {
+        if (usedBeforeExpiry.length) {
+          await database.batch(
+            usedBeforeExpiry.map(({ item, quantity }) =>
+              database.prepareRecordConsumption(
+                item.id,
+                roundToReasonablePrecision(item.quantity - quantity),
+                {
+                  recipeId: baseRecipeId,
+                  consumedDate: now,
+                  isBeforeExpiry: true,
+                }
+              )
+            )
+          );
+          const count = Number(storage.get(INGREDIENTS_USED_BEFORE_EXPIRY_KEY)) || 0;
+          storage.set(INGREDIENTS_USED_BEFORE_EXPIRY_KEY, String(count + usedBeforeExpiry.length));
+        }
+        await achievementService.checkAchievements();
+      } catch {
+        log.warn("Could not update cooking achievements");
+      }
+
+      void import("~/lib/notifications/kitchen-reminders")
+        .then(({ syncKitchenReminders }) => syncKitchenReminders())
+        .catch(() => log.warn("Reminder refresh unavailable"));
       queryClient.invalidateQueries({
         queryKey: recipeQueryKeys.recommendations(),
       });
@@ -373,11 +258,17 @@ export function RecipeStepsProvider({
 
       // Navigate away after processing
       router.dismissTo("/");
-      showCompletionToast();
+      if (results.some((result) => result.status === "rejected")) {
+        toast.error("Meal saved. Check your pantry, some quantities couldn’t update.");
+      } else {
+        showCompletionToast();
+      }
     },
     [
       baseRecipeId,
       recipe.ingredients,
+      recipe.servings,
+      persistUsedIngredientIds,
       pantryItems,
       router,
       showCompletionToast,

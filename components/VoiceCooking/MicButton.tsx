@@ -132,6 +132,7 @@ export function MicButton({
         onPressOut={handlePressOut}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
+        accessibilityHint="Turns voice commands and spoken steps on or off"
         accessibilityState={{ selected: isVoiceEnabled }}
         className={cn(
           "rounded-full items-center justify-center shadow-lg",

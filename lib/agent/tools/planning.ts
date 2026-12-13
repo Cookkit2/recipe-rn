@@ -48,6 +48,7 @@ export interface CatalogRecipe {
   fat: number | null;
   fiber: number | null;
   servings: number | null;
+  prepMinutes?: number | null;
   cookMinutes: number | null;
   ingredients: CatalogIngredient[];
 }

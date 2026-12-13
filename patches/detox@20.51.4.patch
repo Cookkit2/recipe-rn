@@ -1,0 +1,20 @@
+diff --git a/src/artifacts/utils/temporaryPath.js b/src/artifacts/utils/temporaryPath.js
+--- a/src/artifacts/utils/temporaryPath.js
++++ b/src/artifacts/utils/temporaryPath.js
+@@ -1,15 +1,12 @@
+ const path = require('path');
+-const { promisify } = require('util');
+ 
+-const glob = require('glob');
++const { glob: globAsync, globSync } = require('glob');
+ const _ = require('lodash');
+ 
+ const { useForwardSlashes } = require('../../utils/shellUtils');
+ const tempfile = require('../../utils/tempfile');
+ 
+ 
+-const globSync = glob.sync;
+-const globAsync = promisify(glob);
+ const getRoot = _.once(() => path.dirname(tempfile()));
+ 
+ function createGlobber(ext) {

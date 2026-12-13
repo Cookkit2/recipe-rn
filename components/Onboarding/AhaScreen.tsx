@@ -1,25 +1,7 @@
-/**
- * First-session "aha" surface — "You can cook N recipes tonight from what you
- * have" (issue #720).
- *
- * Dark-launched behind the `onboarding_aha` feature flag (see
- * `hooks/useFirstRunAha.ts`). It is ADDITIVE: the existing onboarding tutorial
- * stays the default, and this surface only renders when (a) the flag is on,
- * (b) the user has not seen it yet, and (c) the pantry yields >=1 cook-tonight
- * recipe. It is intentionally a focused single surface (not a full home
- * render) to keep cold-start cost low per the issue's cold-start risk.
- *
- * Funnel events (via #718): aha_shown on render, aha_recipe_opened on card
- * tap, first_cook_started on entering the cooking screen — so the Day-0 lift
- * is measurable per [F7].
- *
- * Reuses: useRecipeRecommendations (existing hook), selectCookTonightRecipes
- * (pure selector over the existing AvailabilityFilter + ReadinessStrategy),
- * RecipeItemCard (home-screen card primitive), and the existing
- * /recipes/[recipeId]/steps deep-link that already passes the FIRST cook
- * through without a paywall.
- */
-
+import { markScreenReady } from "~/utils/perf-budget-check";
+// Resume after an interrupted pantry setup until the first cook or an explicit skip.
+import { usePantryCardsByType } from "~/hooks/queries/usePantryCardQueries";
+import { DietaryFilter } from "~/hooks/recommendation";
 import React, { useEffect, useMemo } from "react";
 import { View, ScrollView, StyleSheet, ActivityIndicator } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -35,23 +17,25 @@ import {
   selectCookTonightRecipes,
   type CookTonightRecipe,
 } from "~/hooks/recommendation/selectCookTonightRecipes";
-import {
-  emitAhaShown,
-  emitAhaRecipeOpened,
-  emitFirstCookStarted,
-} from "~/lib/analytics/funnel-events";
+import { emitAhaShown, emitAhaRecipeOpened } from "~/lib/analytics/funnel-events";
 import { useFirstRunAha } from "~/hooks/useFirstRunAha";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function AhaScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const { markSeen } = useFirstRunAha();
+  const { isDualPane } = useFoldableLayout();
 
   // Reuse the existing recommendations hook (cached availability + history),
   // then re-select the cook-tonight subset through the pure selector so the
   // selection logic is unit-tested in isolation.
-  const { recipes, isLoading } = useRecipeRecommendations();
+  const pantry = usePantryCardsByType("all");
+  const filterStrategy = useMemo(() => new DietaryFilter(), []);
+  const { recipes, isLoading } = useRecipeRecommendations({ filterStrategy });
+  const count = pantry.data?.length ?? 0;
+  const impressed = React.useRef(false);
 
   const cookTonight: CookTonightRecipe[] = useMemo(() => {
     const completionPercentages = new Map<string, number>();
@@ -70,15 +54,15 @@ export default function AhaScreen() {
   // Guarded against empty + loading so the funnel doesn't record an empty
   // climax impression.
   useEffect(() => {
-    if (cookTonight.length > 0) {
+    if (cookTonight.length > 0 && !impressed.current) {
       emitAhaShown(cookTonight.length);
-      markSeen();
+      impressed.current = true;
     }
-  }, [cookTonight.length, markSeen]);
+  }, [cookTonight.length]);
 
   const startCook = (recipeId: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    emitFirstCookStarted(recipeId);
+    markSeen();
     // Same deep-link BottomActionBar uses for the first cook — passes through
     // without a paywall (paywall gates the SECOND cook for cooked users).
     router.push({
@@ -94,25 +78,37 @@ export default function AhaScreen() {
   };
 
   return (
-    <View className="relative flex-1">
+    <View onLayout={() => markScreenReady("firstCook")} className="relative flex-1">
       <LinearGradient colors={[colors.border, colors.muted]} style={[StyleSheet.absoluteFill]} />
 
-      <View className="flex flex-1" style={{ paddingTop: top, paddingBottom: bottom }}>
-        {isLoading ? (
+      <View
+        className="flex flex-1"
+        style={{ paddingTop: top, paddingBottom: bottom, paddingLeft: left, paddingRight: right }}
+      >
+        {isLoading || pantry.isLoading ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={colors.foreground} />
           </View>
         ) : cookTonight.length === 0 ? (
-          // Graceful fallback: nothing cookable tonight. Still mark seen so we
-          // don't re-impress; land on the pantry home where ranked recipes are
-          // already visible (matches the issue's "never on a blank pantry" AC).
-          <View className="flex-1 items-center justify-center px-8">
-            <H1 className="text-center font-urbanist-medium">Add a few more ingredients</H1>
-            <P className="mt-4 text-center text-foreground/80">
-              We'll show you recipes you can cook tonight once your pantry has a couple more
-              staples.
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24,
+              gap: 16,
+            }}
+          >
+            <H1 className="text-center font-urbanist-medium">What’s in your kitchen?</H1>
+            <P className="text-center text-muted-foreground">
+              {count < 3
+                ? `Add a few staples to find tonight’s dinner. ${count} of 3 added.`
+                : "No full matches yet. Add more ingredients or explore recipes from Pantry."}
             </P>
-          </View>
+            <Button onPress={() => router.push("/ingredient/create")}>
+              <P className="text-primary-foreground">Add ingredients</P>
+            </Button>
+          </ScrollView>
         ) : (
           <ScrollView
             className="flex-1"
@@ -129,7 +125,7 @@ export default function AhaScreen() {
 
             <View className="mt-6 flex-row flex-wrap">
               {cookTonight.map((item) => (
-                <View key={item.recipe.id} className="w-1/2">
+                <View key={item.recipe.id} className={isDualPane ? "w-1/3" : "w-1/2"}>
                   <RecipeItemCard
                     recipe={item.recipe}
                     completionPercentage={item.completionPercentage}
@@ -155,7 +151,7 @@ export default function AhaScreen() {
           </ScrollView>
         )}
 
-        <View className="px-6" style={{ paddingBottom: bottom + 8 }}>
+        <View className="px-6" style={{ paddingBottom: 8 }}>
           <Button size="lg" variant="secondary" onPress={skip} className="rounded-2xl">
             <H4 className="text-foreground font-urbanist-bold">Skip for now</H4>
           </Button>

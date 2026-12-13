@@ -11,6 +11,8 @@ import { useRouter } from "expo-router";
 import { toast } from "sonner-native";
 import { Separator } from "../ui/separator";
 import ImportRecipeDialog from "./ImportRecipeDialog";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
+import { cn } from "~/lib/utils";
 
 const RECIPE_TAGS: {
   label: string;
@@ -34,7 +36,34 @@ const RECIPE_TAGS: {
   },
 ];
 
-export default function RecipeCategoryButtonGroup() {
+export default function RecipeCategoryButtonGroup({
+  standalone = false,
+}: {
+  standalone?: boolean;
+}) {
+  const { isDualPane } = useFoldableLayout();
+
+  if (isDualPane || standalone) {
+    return (
+      <View className="flex-row items-center pb-3 pl-3 pr-3">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            padding: 4,
+          }}
+        >
+          {RECIPE_TAGS.map(({ label, icon, tag }) => (
+            <DualPaneChipButton key={tag} label={label} icon={icon} tag={tag} />
+          ))}
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <View className="mb-0.5">
       <ScrollView
@@ -131,6 +160,49 @@ function RecipeQuickActions() {
   );
 }
 
+const DualPaneChipButton = React.memo(function DualPaneChipButton({
+  label,
+  icon,
+  tag,
+}: {
+  label: string;
+  icon: React.JSX.Element;
+  tag: string;
+}) {
+  const { selectedRecipeTags, updateRecipeTag } = useRecipeStore();
+  const isSelected = selectedRecipeTags.includes(tag);
+
+  return (
+    <Button
+      size="sm"
+      containerClassName="shrink-0"
+      className={cn(
+        "flex-row items-center gap-1 rounded-full border-continuous border border-transparent",
+        isSelected ? "bg-foreground/80" : "bg-background border-border"
+      )}
+      onPress={() => updateRecipeTag(tag)}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={`Filter by ${label}`}
+      accessibilityState={{ selected: isSelected }}
+    >
+      {React.cloneElement(icon, {
+        size: 16,
+        strokeWidth: 2,
+        className: cn(isSelected ? "text-background" : "text-foreground"),
+      })}
+      <P
+        className={cn(
+          "text-sm font-urbanist-medium tracking-wider",
+          isSelected ? "text-background" : "text-foreground"
+        )}
+      >
+        {label}
+      </P>
+    </Button>
+  );
+});
+
 const SegmentedButton = React.memo(function SegmentedButton({
   label,
   icon,
@@ -158,6 +230,7 @@ const SegmentedButton = React.memo(function SegmentedButton({
         startTransition(() => snapToExpanded());
       }}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityHint={`Filter by ${label}`}
       accessibilityState={{ selected: selectedRecipeTags.includes(tag) }}
     >

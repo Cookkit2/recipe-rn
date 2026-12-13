@@ -1,4 +1,3 @@
-import { useWindowDimensions } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
@@ -11,17 +10,18 @@ import ShapeContainer from "~/components/Shared/Shapes/ShapeContainer";
 import OutlinedImage from "~/components/ui/outlined-image";
 import { useIngredientDetailStore } from "~/store/IngredientDetailContext";
 import { Link } from "expo-router";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 const HeroImage = ({ scrollOffset }: { scrollOffset: SharedValue<number> }) => {
   const { pantryItem } = useIngredientDetailStore();
-  const { width: windowWidth } = useWindowDimensions();
-  const headerAnimatedStyle = useHeaderAnimatedStyle(scrollOffset, windowWidth);
+  const { heroMaxHeight } = useFoldableLayout();
+  const headerAnimatedStyle = useHeaderAnimatedStyle(scrollOffset, heroMaxHeight);
   const colors = useColors();
 
   const opacityStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
       scrollOffset.value,
-      [0, windowWidth * 0.3, windowWidth * 0.7],
+      [0, heroMaxHeight * 0.3, heroMaxHeight * 0.7],
       [0, 0, 1],
       Extrapolation.CLAMP
     );
@@ -37,7 +37,7 @@ const HeroImage = ({ scrollOffset }: { scrollOffset: SharedValue<number> }) => {
         className="relative overflow-hidden flex items-center justify-center"
         style={[
           {
-            height: windowWidth,
+            height: heroMaxHeight,
             backgroundColor: pantryItem.background_color || colors.muted,
           },
           headerAnimatedStyle,
@@ -56,7 +56,7 @@ const HeroImage = ({ scrollOffset }: { scrollOffset: SharedValue<number> }) => {
           />
         )}
         <Animated.View
-          style={[opacityStyle, { height: windowWidth }]}
+          style={[opacityStyle, { height: heroMaxHeight }]}
           className="absolute inset-0 bg-background w-full"
         />
       </Animated.View>

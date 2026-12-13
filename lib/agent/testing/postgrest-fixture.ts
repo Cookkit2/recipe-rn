@@ -46,6 +46,17 @@ export interface RecipeRow {
   fiber: number | null;
   servings: number | null;
   cook_minutes: number | null;
+  description?: string;
+  difficulty_stars?: number;
+  prep_minutes?: number;
+}
+
+export interface StepRow {
+  id: string;
+  recipe_id: string;
+  step: number;
+  title: string;
+  description: string;
 }
 
 export interface PivotRow {
@@ -63,6 +74,7 @@ export interface PostgrestFixtureState {
   householdMembers: { user_id: string; household_id: string }[];
   pivots: PivotRow[];
   recipes: RecipeRow[];
+  steps: StepRow[];
   ingredientSynonyms: Record<string, unknown>[];
   ingredientCategoryPivots: Record<string, unknown>[];
 }
@@ -96,6 +108,7 @@ export interface PostgrestFixtureSeed {
   preferences?: Record<string, unknown> | null;
   pivots?: PivotRow[];
   recipes?: RecipeRow[];
+  steps?: StepRow[];
   /** When false, the user has no household membership. Defaults to true. */
   household?: boolean;
 }
@@ -107,6 +120,7 @@ const TABLES = {
   household_members: "householdMembers",
   pivot_recipe_ingredient: "pivots",
   recipe: "recipes",
+  recipe_step: "steps",
   ingredient_synonym: "ingredientSynonyms",
   pivot_ingredient_category: "ingredientCategoryPivots",
 } as const;
@@ -233,6 +247,7 @@ export async function startPostgrestFixture(
       ...row,
     })),
     recipes: [...(seed.recipes ?? [])],
+    steps: [...(seed.steps ?? [])],
     ingredientSynonyms: [],
     ingredientCategoryPivots: [],
   };

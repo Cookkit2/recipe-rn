@@ -11,6 +11,7 @@ function H1({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       role="heading"
       aria-level="1"
       className={cn(
@@ -26,6 +27,7 @@ function H2({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       role="heading"
       aria-level="2"
       className={cn(
@@ -41,6 +43,7 @@ function H3({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       role="heading"
       aria-level="3"
       className={cn(
@@ -56,6 +59,7 @@ function H4({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       role="heading"
       aria-level="4"
       className={cn(
@@ -78,6 +82,7 @@ function BlockQuote({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       // @ts-expect-error - RN Text does not include blockquote; role renders blockquote on web
       role={Platform.OS === "web" ? "blockquote" : undefined}
       className={cn(
@@ -93,6 +98,7 @@ function Code({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       // @ts-expect-error - RN Text does not include code; role renders code on web
       role={Platform.OS === "web" ? "code" : undefined}
       className={cn(
@@ -108,6 +114,7 @@ function Lead({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       className={cn("text-xl text-muted-foreground web:select-text", className)}
       {...props}
     />
@@ -118,6 +125,7 @@ function Large({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       className={cn("text-xl text-foreground font-semibold web:select-text", className)}
       {...props}
     />
@@ -128,6 +136,7 @@ function Small({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       className={cn("text-sm text-foreground font-medium leading-none web:select-text", className)}
       {...props}
     />
@@ -138,6 +147,7 @@ function Muted({ className, asChild = false, ...props }: TypographyProps) {
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       className={cn("text-sm text-muted-foreground web:select-text", className)}
       {...props}
     />

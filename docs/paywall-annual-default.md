@@ -1,45 +1,42 @@
-# Paywall: Annual-as-Default — Issue [#723](https://github.com/Cookkit2/recipe-rn/issues/723) Runbook
+# Pricing experiments while billing is paused
 
-> **Why:** Cheap annual plans retain up to **36% Y1 vs 6.7%** for high-priced monthly, and ~30% of annuals still cancel in month 1 — pricing choice dominates retention ([#F8]). Making annual the default/recommended option is a config-only, high-leverage change.
->
-> **In-repo scope: NONE.** All four paywall surfaces call `presentPaywallIfNeeded()` (`utils/subscription-utils.ts`), which presents RevenueCat's default paywall (`RevenueCatUI.presentPaywall`). The default/featured package is driven entirely by the **RevenueCat offering + paywall template**, configured in the dashboard — not in code.
+[Annual plan #723](https://github.com/Cookkit2/recipe-rn/issues/723) · [Trial length #724](https://github.com/Cookkit2/recipe-rn/issues/724) · [Stricter gate #725](https://github.com/Cookkit2/recipe-rn/issues/725)
 
-## Call sites (no changes needed — for reference)
-- `app/ingredient/(create)/confirmation.tsx:42`
-- `components/Camera/CameraActionRow.tsx:46,77`
-- `components/Recipe/Details/BottomActionBar.tsx:72`
-- `components/Profile/SubscriptionCard.tsx:54` (the "subscribe" button)
+`utils/paywall-flags.ts` disables billing in every build. Remote flags alone cannot turn billing on. Leave production and TestFlight paused. A separate, approved sandbox build is required for purchase testing.
 
-Entitlement id: `"Pro"` (see `ENTITLEMENT_IDENTIFIER` in `utils/subscription-utils.ts`).
+## Set up one experiment at a time
 
----
+Keep the current RevenueCat offering as the control. Create a separate offering with the identifier below and a matching Supabase feature flag. Verify the products, entitlement, template and store eligibility in the sandbox before exposing a cohort.
 
-## Steps (RevenueCat dashboard)
+| Flag and offering | Treatment | Check before enabling |
+| --- | --- | --- |
+| `annual_default` | Annual product first | Set the template to highlight and preselect annual. Keep monthly available. Check both prices and savings in each storefront. |
+| `long_trial` | Free 14–21 day annual trial | Keep the annual price and currency identical to control. Test new and previously subscribed accounts. Show the renewal price and date. |
+| `harder_paywall` | Enforce the ingredient confirmation gate after a completed cook | Verify the first cook remains accessible. Test dismissal, purchase and restore on the same device. |
 
-1. **Products** → confirm an **annual** product exists for Cookkit Pro (with an attractive effective monthly price — "cheap annual" is what drives the 36% retention per [#F8]).
-2. **Offerings** → set the offering that includes the **annual** product as the **Current (default) offering**.
-3. **Paywall template** (RevenueCatUI / Customer Center paywall):
-   - Mark the **annual package as the featured/recommended** option (the visually highlighted, pre-selected tier).
-   - Order packages **annual → monthly** (annual first).
-   - Surface the savings vs. monthly on the annual row (e.g., "Save 50%").
-4. **Free trial** (couples with [#724](https://github.com/Cookkit2/recipe-rn/issues/724)): attach a **14–21 day trial** to the annual product — longer trials convert ~70% better ([#F6]). *Decide exact length via the #724 A/B.*
-5. **Save & publish** the offering/paywall.
+With billing enabled, Cookkit fetches configuration after RevenueCat starts and on return to the foreground. All three flags must be readable and exactly one enabled. A failed refresh clears the override. Only the latest request can publish a result. At five minutes, an expired selection falls back to the standard offering and starts a background refresh. The sheet never waits for an experiment fetch.
 
-## Verify
-- Sandbox account → trigger each of the 4 call sites → confirm the paywall shows **annual as the default/featured** tier with the trial applied.
-- `bun run ios` (sandbox) → `presentPaywallIfNeeded()` flow.
-- Confirm purchase updates entitlement via the existing `customerInfoUpdateListener` → `invalidateSubscriptionEntitlementsQuery()` in `app/_layout.tsx`.
+Assignment uses a signed-in Cookkit ID or a stable RevenueCat original ID. Anonymous RevenueCat IDs alone are ineligible. Active subscribers skip the paywall. The annual treatment requires annual first and monthly present. The trial treatment checks the iOS introductory price or Android default option for a longer free period at the same renewal price and currency. The stricter treatment requires a completed cook.
 
-## Measure (requires [#718](https://github.com/Cookkit2/recipe-rn/issues/718) instrumentation)
-Watch for the [#F8] lift: share of new subscribers choosing annual ↑; Y1 retention ↑; month-1 annual cancellation rate. Compare monthly-cohort vs annual-cohort RLTV.
+## Proposed decision rules
 
-## Rollback
-Revert the offering's default/featured package to monthly in the dashboard — no code deploy needed.
+The following are planning assumptions for separate 1:1 comparisons. Recalculate power from the observed control baseline and register the final plan before enrollment. Approximate targets assume 80% power and a two-sided 5% significance level.
 
----
+| Experiment | Primary outcome | Baseline and target | Minimum per arm |
+| --- | --- | --- | --- |
+| #723 | Annual share of new subscriptions | 50% to 55% | 1,600 new subscribers |
+| #724 | Trial to paid conversion | 20% to 23% | 3,000 trial starters |
+| #725 | Paid conversion among eligible accounts | 10% to 12% | 4,000 eligible accounts |
 
-## What's NOT in this issue (to avoid scope creep)
-- Changing *what's gated* or *which features are Pro* — that's gating policy, separate.
-- The trial-length A/B — that's [#724].
-- A harder paywall variant — that's [#725].
-- Centralizing entitlement reads — that's [#717] (still recommended before relying on gating in code).
+1. Verify both arms across camera, recipe, ingredient confirmation and profile. Check purchase, restore, customer switching and immediate entitlement refresh. Cross-check events with sandbox receipts. Count returning customers once.
+2. Enroll for at least 14 days and reach the selected sample size. Follow each cohort for 30 days beyond the longest trial. Compare Day 0 paid starts, Day 7 and Day 30 cancellations, refunds, Day 90 revenue per eligible account and retention.
+3. Stop immediately for unexpected charges or a blocked first cook. Pause if refunds rise by one percentage point or retention falls by more than two points versus control. Adopt only if the primary improvement has a 95% confidence interval above zero and the safety checks pass.
+4. Disable the active flag to roll back. Confirm the standard offering after foreground refresh or cache expiry. Keep other experiments disabled until follow-up ends.
+
+Local tests cover selection and event logic. No store products or remote configurations are changed by this repository.
+
+## Test Store check on December 13
+
+A disposable Android 16 harness using RevenueCat SDK 10.27.0 and a Test Store key completed an annual purchase, restore, restore after relaunch, simulated failure and cancellation. The only offering returned was `default` with monthly and annual packages. Its annual receipt contained the pre-rename `DoneDish Pro` entitlement. The app accepts that alias only on an explicitly sandboxed receipt. `Cookkit Pro` remains primary and `Pro` remains supported.
+
+An isolated Xcode StoreKit session also completed a fictional two-week introductory trial, forced renewal and refund. These checks exercised the SDK and StoreKit separately. Cookkit's paywalls remain off. Verify the three experimental offerings and actual entitlement mapping in the target project, then exercise the in-app paywall, renewal and restore in Apple sandbox before any billing rollout.

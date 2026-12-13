@@ -1,3 +1,4 @@
+import { useHorizontalSafeArea } from "~/hooks/useHorizontalSafeArea";
 import type { ReactNode } from "react";
 import { View, FlatList, ActivityIndicator } from "react-native";
 import { H3, H4, P } from "~/components/ui/typography";
@@ -12,9 +13,12 @@ import { useMealPlanCalendar } from "~/store/MealPlanCalendarContext";
 import { WeekNavigationHeader } from "~/app/meal-plan/components/WeekNavigationHeader";
 import GroceryListHeaderRight from "~/components/GroceryList/GroceryListHeaderRight";
 import useColors from "~/hooks/useColor";
+import { useFoldableLayout } from "~/hooks/useFoldableLayout";
 
 export default function GroceryListPage() {
+  const horizontalInsets = useHorizontalSafeArea();
   const colors = useColors();
+  const { isDualPane } = useFoldableLayout();
   const { selectedWeek, changeSelectedWeek } = useMealPlanCalendar();
   const { sections, stats, isLoading, isEmpty, hasNeededItems, error, refetch } = useGroceryList();
   const {
@@ -121,7 +125,7 @@ export default function GroceryListPage() {
   }
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen
         options={{
           headerTransparent: false,
@@ -133,6 +137,8 @@ export default function GroceryListPage() {
       {toolbar}
       {weekNavigation}
       <FlatList
+        key={isDualPane ? "grocery-2" : "grocery-1"}
+        numColumns={isDualPane ? 2 : 1}
         data={allItems}
         ListHeaderComponent={<GroceryListHeader />}
         keyExtractor={(item) => item.normalizedName}
@@ -141,12 +147,14 @@ export default function GroceryListPage() {
         className="flex-1 bg-background"
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
-          <GroceryListItem
-            item={item}
-            isSelectionMode={isSelectionMode}
-            isSelected={selectedItemNames.has(item.normalizedName)}
-            onToggleSelect={() => toggleItemSelection(item.normalizedName)}
-          />
+          <View className="flex-1">
+            <GroceryListItem
+              item={item}
+              isSelectionMode={isSelectionMode}
+              isSelected={selectedItemNames.has(item.normalizedName)}
+              onToggleSelect={() => toggleItemSelection(item.normalizedName)}
+            />
+          </View>
         )}
       />
     </View>
@@ -163,9 +171,10 @@ function GroceryListState({
   children: ReactNode;
 }) {
   const colors = useColors();
+  const horizontalInsets = useHorizontalSafeArea();
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1 bg-background" style={horizontalInsets}>
       <Stack.Screen
         options={{
           headerTransparent: false,

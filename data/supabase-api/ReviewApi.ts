@@ -142,15 +142,25 @@ async function uploadReviewPhotos(
 export const reviewApi = {
   // ─── Feature Flags ─────────────────────────────────────────────
 
-  fetchFeatureFlag: async (key: string): Promise<{ enabled: boolean }> => {
-    if (!guardSupabase()) return { enabled: false };
-    const { data, error } = await supabase!
-      .from("feature_flags")
-      .select("key, enabled, updated_at")
-      .eq("key", key)
-      .single();
-    if (error || !data) return { enabled: false };
-    return { enabled: data.enabled };
+  fetchFeatureFlag: async (key: string): Promise<{ enabled: boolean; isAvailable: boolean }> => {
+    // Defaults keep ordinary features usable offline. Experiments also need
+    // to know whether the server explicitly confirmed a disabled flag.
+    const fallback = {
+      enabled: key === "ai_meal_plan" || key === "onboarding_aha",
+      isAvailable: false,
+    };
+    if (!guardSupabase()) return fallback;
+    try {
+      const { data, error } = await supabase!
+        .from("feature_flags")
+        .select("key, enabled")
+        .eq("key", key)
+        .single();
+      if (error || data?.key !== key || typeof data.enabled !== "boolean") return fallback;
+      return { enabled: data.enabled, isAvailable: true };
+    } catch {
+      return fallback;
+    }
   },
 
   // ─── Reviews ───────────────────────────────────────────────────
@@ -201,13 +211,12 @@ export const reviewApi = {
     const to = from + pageSize - 1;
 
     const orderCol = sort === "most_helpful" ? "helpful_count" : "created_at";
-    const orderAsc = sort === "most_helpful";
 
     const { data, error } = await supabase!
       .from("recipe_review")
-      .select("*, review_photo(*), users(username)")
+      .select("*, review_photo(*)")
       .eq("recipe_id", recipeId)
-      .order(orderCol, { ascending: orderAsc })
+      .order(orderCol, { ascending: false })
       .order("created_at", { ascending: false })
       .range(from, to);
 
@@ -218,11 +227,11 @@ export const reviewApi = {
 
     const reviews = (data ?? []).map((row) => {
       const photos = (row.review_photo ?? []) as ReviewPhotoRow[];
-      const username = (row as any).users?.username ?? null;
+
       return mapReviewRow(
         row as unknown as ReviewRow,
         photos,
-        getInitial(username),
+        getInitial(null),
         colorFromUserId(row.user_id)
       );
     });
@@ -370,7 +379,7 @@ export const reviewApi = {
 
     const { data, error } = await supabase!
       .from("recipe_tip")
-      .select("*, users(username)")
+      .select("*")
       .eq("recipe_id", recipeId)
       .order("helpful_count", { ascending: false })
       .order("created_at", { ascending: false });
@@ -381,7 +390,6 @@ export const reviewApi = {
     }
 
     return (data ?? []).map((row) => {
-      const username = (row as any).users?.username ?? null;
       return {
         id: row.id,
         recipeId: row.recipe_id,
@@ -390,7 +398,7 @@ export const reviewApi = {
         helpfulCount: row.helpful_count,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
-        authorInitial: getInitial(username),
+        authorInitial: getInitial(null),
         authorColor: colorFromUserId(row.user_id),
       };
     });

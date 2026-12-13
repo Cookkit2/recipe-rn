@@ -14,8 +14,21 @@ export function useNotificationHandlers() {
   const router = useRouter();
 
   useEffect(() => {
+    registerNotificationHandler("plan_week", () => router.push("/meal-plan"));
+    registerNotificationHandler("return_to_pantry", () => router.push("/"));
+    registerNotificationHandler("cook_again", () => router.push("/"));
+    registerNotificationHandler("challenge_deadline", () => router.push("/profile/achievements"));
     registerNotificationHandler("leftover_reminder", () => router.push("/leftovers"));
-    return () => unregisterNotificationHandler("leftover_reminder");
+    return () => {
+      for (const type of [
+        "leftover_reminder",
+        "plan_week",
+        "return_to_pantry",
+        "cook_again",
+        "challenge_deadline",
+      ])
+        unregisterNotificationHandler(type);
+    };
   }, [router]);
 
   // Single handler for ingredient_expiry: deep link to first recipe or pantry

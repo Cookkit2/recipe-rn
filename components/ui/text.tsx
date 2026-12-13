@@ -17,6 +17,7 @@ function Text({
   const Component = asChild ? Slot.Text : RNText;
   return (
     <Component
+      allowFontScaling
       className={cn("text-base text-foreground web:select-text", textClass, className)}
       {...props}
     />
